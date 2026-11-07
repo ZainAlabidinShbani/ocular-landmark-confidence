@@ -2,7 +2,7 @@
 
 Master's thesis project on confidence estimation for ocular landmark localization.
 
-**Author:** Zain Alabidin Shbani - M2 PAR UCA/FittingBox
+**Author:** Zain Alabidin Shbani - M2 PAR UCA
 
 **Supervisor:** Prof. Thierry Chateau
 
@@ -23,19 +23,3 @@ Master's thesis project on confidence estimation for ocular landmark localizatio
 2. Establish the Landmark 1 (Iris Center) baseline using spatial-softmax Expected Radial Error (ERE_1).
 3. Compare detector confidence scores with L2 pixel localization error using Spearman correlation.
 4. Record baseline figures and tables in `outputs/` for the thesis report.
-
-## Getting started
-
-```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-python scripts/01_baseline_landmark1.py
-```
-
-The baseline script accepts an optional `.npz` archive:
-
-```bash
-python scripts/01_baseline_landmark1.py \
-  --input data/raw/iris_confidence/baseline.npz
-```
