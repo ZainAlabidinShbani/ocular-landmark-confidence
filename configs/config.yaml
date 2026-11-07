@@ -1,0 +1,7 @@
+raw_data_dir: "data/raw/iris_confidence/"
+target_landmark: 1
+target_landmark_name: "Iris Center"
+heatmap_shape: [64, 64, 7]
+canthus_left: 0
+canthus_right: 2
+
