@@ -1,16 +1,18 @@
+# Data files (Local only - NEVER push to GitHub)
 .venv/
 __pycache__/
 data/raw/
 data/processed/
 outputs/checkpoints/
 .DS_Store
+*.npy 
+*.npz
+*.bin
+*.tar.gz
+*.zip
 
 
-# Preserve project data and output directory placeholders
-# !data/raw/
-# !data/raw/iris_confidence/
-# !data/raw/iris_confidence/.gitkeep
-# !data/processed/
+
 # !data/processed/.gitkeep
 # !outputs/figures/
 # !outputs/figures/.gitkeep

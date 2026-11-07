@@ -1,7 +1,19 @@
-raw_data_dir: "data/raw/iris_confidence/"
-target_landmark: 1
-target_landmark_name: "Iris Center"
-heatmap_shape: [64, 64, 7]
-canthus_left: 0
-canthus_right: 2
+project:
+  name: "ocular-landmark-confidence"
+  seed: 42
 
+paths:
+  raw_data_dir: "data/raw/iris_confidence/"
+  splits:
+    closed: "closed/"
+    open: "open/"
+    ffhq: "ffhq/"
+  ground_truth: "ground_truth/FFHQ_00_01/annotations_pts/"
+  outputs_dir: "outputs/"
+
+landmarks:
+  num_points: 7
+  target_landmark: 1      # Iris Center
+  canthus_left: 0         # Landmark 0
+  canthus_right: 2        # Landmark 2
+  heatmap_shape: [64, 64, 7]
