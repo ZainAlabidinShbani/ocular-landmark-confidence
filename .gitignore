@@ -1,20 +1,20 @@
 .venv/
 __pycache__/
-data/raw/*
-data/processed/*
-outputs/checkpoints/*
+data/raw/
+data/processed/
+outputs/checkpoints/
 .DS_Store
 
 
 # Preserve project data and output directory placeholders
-!data/raw/
-!data/raw/iris_confidence/
-!data/raw/iris_confidence/.gitkeep
-!data/processed/
-!data/processed/.gitkeep
-!outputs/figures/
-!outputs/figures/.gitkeep
-!outputs/tables/
-!outputs/tables/.gitkeep
-!outputs/report/
-!outputs/report/.gitkeep
+# !data/raw/
+# !data/raw/iris_confidence/
+# !data/raw/iris_confidence/.gitkeep
+# !data/processed/
+# !data/processed/.gitkeep
+# !outputs/figures/
+# !outputs/figures/.gitkeep
+# !outputs/tables/
+# !outputs/tables/.gitkeep
+# !outputs/report/
+# !outputs/report/.gitkeep
