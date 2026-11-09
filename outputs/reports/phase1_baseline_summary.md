@@ -1,37 +1,120 @@
 # Phase 1 Reproducible Baseline Summary
 
-## Landmark 1: Iris Center
+## Landmark 1: Iris Centre
 
-The validated baseline (v1) evaluates 12,959 samples, including 3,253 evaluable samples.
 Full write-up: [phase1_baseline_report.md](phase1_baseline_report.md).
 
-### Pooled metrics
+**Verdict.** Phase 1 is a solid, honest baseline and is ready for the **15 November 2026** milestone.
+Its main finding is negative: the detector's native confidence `c_1` does **not** reliably indicate
+iris-centre error against human annotation. The heatmap-derived `ERE_1` is the more promising signal
+and is the starting point for Phase 2.
 
-- Spearman rho between detector confidence `c_1` and Landmark 1 L2 pixel error: **-0.821711**.
-- Pearson r: **-0.811865**.
-- Failure detection AUROC: **0.983854**.
-- AUSE: **0.169940**, ECE: **0.238176**, mean ERE_1: **9.128851 px**.
+---
 
-### Per-split metrics
+## 1. What was done
 
-| Split | n eval | Spearman rho(c_1, e) | Failure AUROC | AUSE | ECE | Spearman rho(ERE_1, e) |
+**Question.** Can we tell when the detector's Landmark 1 (iris centre) prediction is wrong?
+
+1. **Data.** 12,959 eyes in three splits, of which 3,253 are evaluable (have a target).
+
+   | Split | Eyes | Evaluable | Target used to measure error |
+   | --- | ---: | ---: | --- |
+   | Open | 1,795 | 1,795 | detector's own refined point (no human label) |
+   | Closed | 1,306 | 1,306 | detector's own refined point (no human label) |
+   | FFHQ | 9,858 | 152 | **human annotation**, mapped into the 64-px heatmap frame |
+
+2. **Two uncertainty signals per eye.**
+   - `c_1`: the confidence score output by the detector.
+   - `ERE_1` (Expected Radial Error): the heatmap channel is turned into a probability map by a spatial
+     softmax (`beta = 10`, `T = 1`), and its spread is measured. A wide, diffuse blob gives a large
+     `ERE_1`, meaning "probably inaccurate".
+
+3. **Error.** The L2 distance between the predicted iris centre (softmax mean) and the target, in
+   heatmap pixels, also normalised by the inter-canthal distance `d_02` (eye-corner to eye-corner) so
+   that large and small eyes are comparable. A sample is a **failure** when the error exceeds 1 px or
+   the normalised error exceeds 0.05.
+
+4. **Metrics.**
+   - **Spearman ρ**: does higher confidence go with lower error? (negative is good for `c_1`, positive is
+     good for `ERE_1`).
+   - **Failure AUROC**: can the score separate failures from successes? 1.0 is perfect, 0.5 is chance.
+   - **AUSE**: gap between rejecting samples by confidence and the ideal (oracle) rejection order. Lower is better.
+   - **ECE**: calibration, i.e. whether a confidence of 0.8 really means 80% success. Lower is better.
+
+---
+
+## 2. Results
+
+Values from `outputs/tables/phase1_baseline_landmark1.csv` and
+`outputs/tables/phase1_baseline_landmark1_by_split.csv`.
+
+| Split | n eval | ρ(c_1, e) | Failure AUROC | AUSE | ECE | ρ(ERE_1, e) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Open | 1,795 | -0.358592 | 0.957831 | 0.093067 | 0.349086 | 0.396658 |
-| Closed | 1,306 | -0.568786 | 0.836144 | 1.12301 | 0.072705 | 0.676607 |
-| FFHQ (human GT) | 152 | 0.110232 (p = 0.18) | 0.381818 | 0.350812 | 0.362403 | 0.201235 (p = 0.013) |
+| All (pooled) | 3,253 | -0.821711 | 0.983854 | 0.169940 | 0.238176 | 0.824144 |
+| Open | 1,795 | -0.358592 | 0.957831 | 0.0930671 | 0.349086 | 0.396658 |
+| Closed | 1,306 | -0.568786 | 0.836144 | 1.12301 | 0.0727052 | 0.676607 |
+| **FFHQ (human GT)** | **152** | **0.110232 (p = 0.18)** | **0.381818** | 0.350812 | 0.362403 | **0.201235 (p = 0.013)** |
 
-### Interpretation
+Pooled Pearson r = -0.811865; mean `ERE_1` = 9.128851 px.
 
-- The strong pooled metrics are mainly an **eye-state effect**: they separate open from closed eyes
-  rather than ranking localisation error within a condition.
-- Against human annotation (FFHQ, 152 eyes from 76 faces), `c_1` carries **no significant information**
-  about iris-centre error. The heatmap-derived ERE_1 shows a weak but significant positive association.
-- Open/closed errors are self-referenced against the detector's own `final_coords`, not human labels.
+---
 
-### Change from v0
+## 3. What the results mean
 
-The v0 figures (12,889 samples, rho = -0.776, AUROC = 0.955) came from two FFHQ evaluation defects that
-v1 corrects. See report §6.1, Table 3.
+1. **The pooled ρ = -0.82 is misleading.** Closed eyes have low confidence and large error; open eyes
+   have high confidence and small error. Pooling them creates a strong correlation that mostly says
+   "this eye is closed", not "this iris point is wrong" (Simpson's paradox). Always read the per-split rows.
+2. **Only FFHQ measures true error**, and there `c_1` fails: ρ = +0.11 (not significant) and AUROC = 0.38,
+   which is below chance.
+3. **`c_1` is poorly calibrated** (ECE 0.24 to 0.36). It reports about 0.6 confidence on open and FFHQ
+   eyes that succeed about 99% of the time. It is well calibrated only on closed eyes.
+4. **`ERE_1` is the more promising signal.** It correlates positively with error in every split, and it is
+   the only signal significantly associated with error on human ground truth (ρ = +0.20, p = 0.013).
 
-The Phase 1 reproducible baseline deliverables for the **15 November 2026** milestone are in place:
-pipeline, metric tables, 300 DPI figures and unit tests.
+---
+
+## 4. Outputs
+
+| File | Content |
+| --- | --- |
+| `outputs/tables/phase1_baseline_landmark1.csv` | Pooled headline metrics |
+| `outputs/tables/phase1_baseline_landmark1_by_split.csv` | Same metrics per split (table above) |
+| `outputs/tables/phase1_baseline_landmark1_samples.csv` | One row per eye (regenerated by the script) |
+| `outputs/figures/phase1_landmark1_risk_coverage.png` | How mean error drops as the least-confident eyes are rejected, vs the oracle |
+| `outputs/figures/phase1_landmark1_error_scatter.png` | Error vs `c_1` and vs `ERE_1`, coloured by split |
+| `outputs/figures/phase1_landmark1_heatmap_distribution.png` | Example softmax probability maps per split, with covariance ellipses |
+
+Reproduce with `pytest` then `python scripts/01_baseline_landmark1.py` (about 2 min).
+
+---
+
+## 5. Assessment
+
+### Strengths
+
+- Reproducible end-to-end pipeline (one command) with enforced tensor contracts and a unit-test suite.
+- Two FFHQ evaluation defects found and fixed in v1; the v0 figures (12,889 samples, ρ = -0.776,
+  AUROC = 0.955) are superseded (report §6.1, Table 3).
+- Results are reported per split, so the misleading pooled number is not used as the headline.
+- Gives a clear, evidence-based direction for Phase 2.
+
+### Limitations to state in the thesis
+
+- Small human ground-truth set: 152 eyes from 76 faces, only 22 failures. The two eyes of one face are
+  not independent, so the statistics are fragile.
+- Open/closed errors are self-referenced (softmax mean vs the detector's own refined point), not true
+  localisation error.
+- The 1 px failure threshold may be of the same order as human annotation noise.
+
+**How to present it.** "We built the evaluation framework and showed that the native confidence is
+unreliable for iris-centre error; `ERE_1` is a better starting point", not "confidence works (ρ = -0.82)".
+
+---
+
+## 6. Phase 2 priorities
+
+1. Enlarge the human-annotated set (run the detector on all 1,036 annotated FFHQ faces).
+2. Report eye-state-stratified metrics as the primary result, with face-level bootstrap confidence intervals.
+3. Revisit the failure definition (normalised threshold only, or calibrated to annotation noise).
+4. Recalibrate `c_1`, study the β-sensitivity of `ERE_1`, and train a confidence regressor on heatmap
+   descriptors (ERE, entropy, anisotropy, peak ratios).
