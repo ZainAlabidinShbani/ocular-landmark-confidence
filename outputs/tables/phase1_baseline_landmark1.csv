@@ -1,9 +1,9 @@
 metric,value,unit
-Total Samples,12889,samples
-Evaluable Samples,3251,samples
-Spearman Rank Correlation (rho),-0.776421,coefficient
-Pearson Correlation (r),-0.404931,coefficient
-AUSE,0.821690,area
-Failure Detection AUROC,0.955164,area
-ECE,0.212834,error
-Mean ERE_1,9.133005,px
+Total Samples,12959,samples
+Evaluable Samples,3253,samples
+Spearman Rank Correlation (rho),-0.821711,coefficient
+Pearson Correlation (r),-0.811865,coefficient
+AUSE,0.169940,area
+Failure Detection AUROC,0.983854,area
+ECE,0.238176,error
+Mean ERE_1,9.128851,px

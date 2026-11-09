@@ -1,9 +1,35 @@
+import importlib.util
+from pathlib import Path
+
 import numpy as np
+import pytest
 
-from src.coordinate_normalizer import normalize_coordinates
-from src.data_loader import EyeDataLoader
-from src.heatmap_moments import expected_coordinates, expected_radial_error, heatmap_moments
+from src.coordinate_normalizer import normalize_coordinates, normalized_l2_error
+from src.crop_transform import apply_transform, fit_similarity, refined_peaks, transform_rmse
+from src.data_loader import EyeDataLoader, EyeSample
+from src.heatmap_moments import expected_coordinates, expected_radial_error, heatmap_moments, spatial_softmax
 
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+_spec = importlib.util.spec_from_file_location("baseline", PROJECT_ROOT / "scripts" / "01_baseline_landmark1.py")
+baseline = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(baseline)
+
+COORDS = np.array([[0, 0], [3, 4], [10, 0], [2, 1], [4, 2], [6, 3], [8, 4]], dtype=float)
+
+
+def _similarity(points: np.ndarray, scale: float, angle: float, shift: np.ndarray) -> np.ndarray:
+    rotation = np.array([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]])
+    return scale * points @ rotation.T + shift
+
+
+def _delta_heatmap(points: list[tuple[int, int]], size: int = 64, peak: float = 10.0) -> np.ndarray:
+    heatmap = np.zeros((size, size), dtype=float)
+    for x, y in points:
+        heatmap[y, x] = peak
+    return heatmap
+
+
+# --- tensor contracts -------------------------------------------------------
 
 def test_contract_shapes():
     heatmaps = np.zeros((3, 64, 64, 7), dtype=np.float32)
@@ -11,10 +37,96 @@ def test_contract_shapes():
     EyeDataLoader.validate_shapes(heatmaps, coords)
 
 
+@pytest.mark.parametrize(
+    ("heatmap_shape", "coord_shape"),
+    [
+        ((3, 64, 64, 6), (3, 7, 2)),   # wrong landmark count in heatmaps
+        ((3, 32, 32, 7), (3, 7, 2)),   # wrong spatial resolution
+        ((64, 64, 7), (3, 7, 2)),      # missing batch axis
+        ((3, 64, 64, 7), (3, 7, 3)),   # wrong coordinate dimensionality
+        ((3, 64, 64, 7), (2, 7, 2)),   # batch-size mismatch
+    ],
+)
+def test_contract_shapes_reject_violations(heatmap_shape, coord_shape):
+    with pytest.raises(ValueError):
+        EyeDataLoader.validate_shapes(np.zeros(heatmap_shape), np.zeros(coord_shape))
+
+
+def test_evaluate_sample_rejects_contract_violation():
+    sample = EyeSample("open", "x", "L", Path("x"), Path("x"), np.zeros((64, 64, 6)), COORDS, np.ones(7))
+    with pytest.raises(ValueError, match="heatmap contract"):
+        baseline.evaluate_sample(sample)
+
+
+# --- d_02 scale normalisation ----------------------------------------------
+
+def test_intercanthal_distance_single_and_batch():
+    assert EyeDataLoader.get_intercanthal_distance(COORDS) == pytest.approx(10.0)
+    batch = np.stack([COORDS, COORDS * 2.0])
+    np.testing.assert_allclose(EyeDataLoader.get_intercanthal_distance(batch), [10.0, 20.0])
+
+
 def test_intercanthal_normalization_is_scale_and_translation_invariant():
-    coords = np.array([[0, 0], [3, 4], [10, 0], [2, 1], [4, 2], [6, 3], [8, 4]], dtype=float)
-    transformed = coords * 3.5 + np.array([11.0, -7.0])
-    np.testing.assert_allclose(normalize_coordinates(coords), normalize_coordinates(transformed))
+    transformed = COORDS * 3.5 + np.array([11.0, -7.0])
+    np.testing.assert_allclose(normalize_coordinates(COORDS), normalize_coordinates(transformed))
+
+
+def test_batch_normalization_matches_single_sample():
+    batch = np.stack([COORDS, COORDS * 0.25 + 5.0])
+    expected = np.stack([normalize_coordinates(sample) for sample in batch])
+    np.testing.assert_allclose(normalize_coordinates(batch), expected)
+
+
+@pytest.mark.parametrize("scale", [0.1, 1.0, 2.5, 40.0])
+@pytest.mark.parametrize("angle", [0.0, 0.7, np.pi])
+def test_normalized_error_is_similarity_invariant(scale, angle):
+    predicted, target = np.array([3.6, 4.8]), COORDS[1]
+    shift = np.array([-13.0, 21.0])
+    reference = normalized_l2_error(predicted, target, COORDS)
+    transformed = normalized_l2_error(
+        _similarity(predicted, scale, angle, shift),
+        _similarity(target, scale, angle, shift),
+        _similarity(COORDS, scale, angle, shift),
+    )
+    assert reference == pytest.approx(1.0 / 10.0)
+    assert transformed == pytest.approx(reference)
+
+
+def test_non_positive_intercanthal_distance_is_rejected():
+    degenerate = COORDS.copy()
+    degenerate[2] = degenerate[0]
+    with pytest.raises(ValueError):
+        normalize_coordinates(degenerate)
+
+
+def test_evaluate_sample_normalizes_pixel_error_by_d02():
+    heatmaps = np.zeros((64, 64, 7))
+    heatmaps[:, :, 1] = _delta_heatmap([(20, 30)])
+    coords = np.zeros((7, 2))
+    coords[0], coords[1], coords[2] = (10.0, 30.0), (23.0, 34.0), (50.0, 30.0)
+    row = baseline.evaluate_sample(EyeSample("open", "s", "L", Path("h"), Path("i"), heatmaps, coords, np.full(7, 0.5)))
+    assert row["d02"] == pytest.approx(40.0)
+    assert row["l2_pixel_error"] == pytest.approx(5.0, abs=1e-3)
+    assert row["l2_normalized_error"] == pytest.approx(5.0 / 40.0, abs=1e-4)
+
+
+# --- spatial softmax and moments -------------------------------------------
+
+def test_spatial_softmax_is_a_distribution():
+    rng = np.random.default_rng(0)
+    heatmap = rng.random((64, 64))
+    probabilities = spatial_softmax(heatmap)
+    assert probabilities.shape == (64, 64)
+    assert np.all(probabilities > 0)
+    assert probabilities.sum() == pytest.approx(1.0)
+    np.testing.assert_allclose(spatial_softmax(heatmap + 3.0), probabilities)
+
+
+def test_spatial_softmax_rejects_bad_input():
+    with pytest.raises(ValueError):
+        spatial_softmax(np.zeros((4, 4, 2)))
+    with pytest.raises(ValueError):
+        spatial_softmax(np.zeros((4, 4)), temperature=0.0)
 
 
 def test_heatmap_moments():
@@ -28,3 +140,120 @@ def test_heatmap_moments():
     eigenvalues = np.asarray(moments["eigenvalues"])
     assert eigenvalues.shape == (2,)
     assert eigenvalues[0] >= eigenvalues[1] > 0
+
+
+def test_two_peak_moments_match_closed_form():
+    # Two equal peaks at x=10 and x=30 on row y=20: mean (20, 20), var_x = 100, var_y = 0, ERE = 10.
+    moments = heatmap_moments(_delta_heatmap([(10, 20), (30, 20)]))
+    np.testing.assert_allclose(moments["mean"], [20.0, 20.0], atol=1e-6)
+    np.testing.assert_allclose(moments["covariance"], [[100.0, 0.0], [0.0, 0.0]], atol=1e-4)
+    assert moments["ere"] == pytest.approx(10.0, abs=1e-4)
+    assert moments["anisotropy"] > 1e6
+    assert moments["entropy"] == pytest.approx(np.log(2.0), abs=1e-6)
+
+
+def test_diagonal_peaks_give_rotated_covariance():
+    moments = heatmap_moments(_delta_heatmap([(10, 10), (30, 30)]))
+    covariance = np.asarray(moments["covariance"])
+    np.testing.assert_allclose(covariance, [[100.0, 100.0], [100.0, 100.0]], atol=1e-4)
+    np.testing.assert_allclose(moments["eigenvalues"][0], 200.0, atol=1e-4)
+
+
+def test_ere_grows_with_spread():
+    sharp = heatmap_moments(_delta_heatmap([(32, 32)]))["ere"]
+    broad = heatmap_moments(_delta_heatmap([(22, 32), (42, 32)]))["ere"]
+    assert sharp < 1e-3 < broad
+
+
+# --- confidence metrics -----------------------------------------------------
+
+def test_ause_is_zero_for_oracle_ranking():
+    errors = np.array([0.1, 0.5, 2.0, 4.0])
+    assert baseline.ause(-errors, errors) == pytest.approx(0.0)
+    assert baseline.ause(errors, errors) > 0.0
+
+
+def test_ece_is_zero_when_confidence_matches_accuracy():
+    confidence = np.array([1.0, 1.0, 0.0, 0.0])
+    normalized_errors = np.array([0.01, 0.02, 0.2, 0.3])
+    assert baseline.expected_calibration_error(confidence, normalized_errors) == pytest.approx(0.0)
+
+
+# --- FFHQ loading and ground-truth scoring ----------------------------------
+
+def test_ffhq_samples_pair_with_their_own_outputs(tmp_path):
+    split = tmp_path / "ffhq"
+    (split / "heatmaps" / "00000").mkdir(parents=True)
+    (split / "output" / "00000").mkdir(parents=True)
+    for index, sample_id in enumerate(["00011", "00013"]):
+        np.save(split / "output" / "00000" / f"{sample_id}_final_coords.npy", np.full((2, 7, 2), float(index)))
+        (split / "output" / "00000" / f"{sample_id}_confidence_scores.txt").write_text(
+            f"left: {' '.join([str(index + 0.1)] * 7)}\nright: {' '.join([str(index + 0.2)] * 7)}\n"
+        )
+        for eye in ("left", "right"):
+            np.save(split / "heatmaps" / "00000" / f"{sample_id}_{eye}.npy", np.zeros((64, 64, 7), dtype=np.float32))
+    samples = list(EyeDataLoader(tmp_path).iter_samples(splits=("ffhq",)))
+    assert len(samples) == 4
+    for sample in samples:
+        index = ["00011", "00013"].index(sample.sample_id)
+        assert sample.confidence_scores[0] == pytest.approx(index + (0.1 if sample.eye == "left" else 0.2))
+
+
+# --- crop transform ---------------------------------------------------------
+
+def test_refined_peaks_recover_subpixel_centroid():
+    heatmaps = np.zeros((64, 64, 2))
+    heatmaps[30, 20, 0], heatmaps[30, 21, 0] = 1.0, 1.0   # centroid between columns 20 and 21
+    heatmaps[10, 40, 1] = 1.0
+    np.testing.assert_allclose(refined_peaks(heatmaps), [[20.5, 30.0], [40.0, 10.0]])
+
+
+@pytest.mark.parametrize("angle", [0.0, 0.03, -0.5])
+def test_fit_similarity_recovers_known_transform(angle):
+    rng = np.random.default_rng(1)
+    source = rng.uniform(200, 800, size=(7, 2))
+    target = _similarity(source, 1 / 2.4, angle, np.array([-250.0, -190.0]))
+    matrix = fit_similarity(source, target)
+    np.testing.assert_allclose(apply_transform(matrix, source), target, atol=1e-6)
+    assert transform_rmse(matrix, source, target) < 1e-6
+
+
+def test_fit_similarity_rejects_mismatched_points():
+    with pytest.raises(ValueError):
+        fit_similarity(np.zeros((7, 2)), np.zeros((6, 2)))
+
+
+def _ffhq_fixture(tmp_path, monkeypatch, annotated_iris):
+    """One FFHQ eye whose 7 detector points map onto heatmap peaks by x/2.5 - (200, 180)."""
+    peaks = np.array([[10, 30], [30, 28], [52, 31], [30, 20], [40, 28], [30, 36], [20, 28]], dtype=float)
+    image_coords = (peaks + np.array([200.0, 180.0])) * 2.5
+    heatmaps = np.zeros((64, 64, 7))
+    for channel, (x, y) in enumerate(peaks.astype(int)):
+        heatmaps[y, x, channel] = 10.0
+    annotated = image_coords[:3].copy()
+    annotated[1] = annotated_iris
+    gt_dir = tmp_path / "gt"
+    (gt_dir / "annotations_pts").mkdir(parents=True)
+    np.savetxt(gt_dir / "annotations_pts" / "00042_l_pts.txt", annotated.T)
+    monkeypatch.setattr(baseline, "GROUND_TRUTH_DIR", gt_dir)
+    return EyeSample("ffhq", "00042", "left", Path("h"), Path("i"), heatmaps, image_coords, np.full(7, 0.5))
+
+
+def test_ffhq_is_scored_against_annotations_in_heatmap_frame(tmp_path, monkeypatch):
+    # Annotated iris 3 heatmap px right and 4 down of the predicted peak at (30, 28): error = 5 px.
+    sample = _ffhq_fixture(tmp_path, monkeypatch, annotated_iris=(np.array([33.0, 32.0]) + [200.0, 180.0]) * 2.5)
+    row = baseline.evaluate_sample(sample)
+    assert row["target_source"] == "annotation"
+    assert row["crop_fit_rmse"] < 1e-6
+    np.testing.assert_allclose([row["target_x"], row["target_y"]], [33.0, 32.0], atol=1e-6)
+    assert row["d02"] == pytest.approx(np.hypot(42.0, 1.0))
+    assert row["l2_pixel_error"] == pytest.approx(5.0, abs=1e-3)
+
+
+def test_ffhq_without_annotation_is_not_evaluable(tmp_path, monkeypatch):
+    sample = _ffhq_fixture(tmp_path, monkeypatch, annotated_iris=(0.0, 0.0))
+    sample = EyeSample("ffhq", "99999", "left", sample.heatmap_path, sample.image_path,
+                       sample.heatmap, sample.final_coords, sample.confidence_scores)
+    row = baseline.evaluate_sample(sample)
+    assert row["target_source"] == "none"
+    assert np.isnan(row["l2_pixel_error"])
