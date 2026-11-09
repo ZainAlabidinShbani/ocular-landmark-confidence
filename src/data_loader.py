@@ -71,10 +71,11 @@ class EyeDataLoader:
                 output_dir = split_dir / "output" / relative.parent
                 stem = relative.stem
                 if split == "ffhq":
+                    # One output file per face holds both eyes; the heatmap stem carries the eye.
+                    sample_id = stem.rsplit("_", 1)[0]
                     output_stem = sample_id
                     image_stem = stem
                     eye = "left" if stem.endswith("_left") else "right"
-                    sample_id = stem.rsplit("_", 1)[0]
                 else:
                     output_stem = stem
                     image_stem = stem
