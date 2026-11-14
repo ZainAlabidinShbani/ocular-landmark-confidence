@@ -173,6 +173,42 @@ def test_ause_is_zero_for_oracle_ranking():
     assert baseline.ause(errors, errors) > 0.0
 
 
+def test_spearman_recovers_synthetic_monotonic_relations():
+    x = np.arange(10, dtype=float)
+    assert baseline.spearman_correlation(x, x ** 3)[0] == pytest.approx(1.0)
+    assert baseline.spearman_correlation(x, -np.exp(x))[0] == pytest.approx(-1.0)
+    rho, p_value = baseline.spearman_correlation(x, -np.exp(x))
+    assert p_value < 1e-6
+
+
+def test_spearman_ties_use_average_ranks():
+    x = np.array([1.0, 2.0, 2.0, 3.0])
+    y = np.array([1.0, 2.0, 3.0, 4.0])
+    expected = np.corrcoef([1.0, 2.5, 2.5, 4.0], [1.0, 2.0, 3.0, 4.0])[0, 1]
+    assert baseline.spearman_correlation(x, y)[0] == pytest.approx(expected)
+
+
+def test_spearman_constant_input_is_nan_without_warning():
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        rho, p_value = baseline.spearman_correlation(np.full(5, 0.7), np.arange(5.0))
+    assert np.isnan(rho) and np.isnan(p_value)
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        (np.array([1.0, 2.0]), np.array([2.0, 1.0])),            # fewer than 3 pairs
+        (np.arange(5.0), np.arange(4.0)),                        # unpaired
+        (np.array([1.0, np.nan, 3.0]), np.array([1.0, 2.0, 3.0])),  # non-finite
+    ],
+)
+def test_spearman_rejects_insufficient_or_malformed_input(a, b):
+    with pytest.raises(ValueError):
+        baseline.spearman_correlation(a, b)
+
+
 def test_ece_is_zero_when_confidence_matches_accuracy():
     confidence = np.array([1.0, 1.0, 0.0, 0.0])
     normalized_errors = np.array([0.01, 0.02, 0.2, 0.3])
@@ -257,3 +293,39 @@ def test_ffhq_without_annotation_is_not_evaluable(tmp_path, monkeypatch):
     row = baseline.evaluate_sample(sample)
     assert row["target_source"] == "none"
     assert np.isnan(row["l2_pixel_error"])
+
+
+# --- tables and run log -----------------------------------------------------
+
+def _open_sample(index: int, peak_x: int, confidence: float) -> EyeSample:
+    heatmaps = np.zeros((64, 64, 7))
+    heatmaps[:, :, 1] = _delta_heatmap([(peak_x, 30)])
+    coords = np.zeros((7, 2))
+    coords[0], coords[1], coords[2] = (10.0, 30.0), (20.0, 30.0), (50.0, 30.0)
+    return EyeSample("open", f"s{index}", "L", Path("h"), Path("i"), heatmaps, coords, np.full(7, confidence))
+
+
+def test_tables_and_run_log_record_config_and_exclusions(tmp_path, monkeypatch):
+    rows = [baseline.evaluate_sample(_open_sample(i, 20 + i, 0.9 - 0.1 * i)) for i in range(4)]
+    ffhq = _ffhq_fixture(tmp_path, monkeypatch, annotated_iris=(0.0, 0.0))
+    unannotated = EyeSample("ffhq", "99999", "left", ffhq.heatmap_path, ffhq.image_path,
+                            ffhq.heatmap, ffhq.final_coords, ffhq.confidence_scores)
+    rows.append(baseline.evaluate_sample(unannotated))
+
+    tables = tmp_path / "tables"
+    metrics = baseline.write_tables(rows, tables)
+    log = baseline.write_run_log(rows, tables, tmp_path)
+    first = {name: (tables / name).read_bytes() for name in sorted(p.name for p in tables.iterdir())}
+
+    assert metrics["all"]["n_samples"] == 5 and metrics["all"]["n_evaluable"] == 4
+    assert metrics["all"]["spearman_rho"] == pytest.approx(-1.0)  # confidence falls as error grows
+    assert metrics["ffhq"] == {"n_samples": 1, "n_evaluable": 0}  # below MIN_CORRELATION_SAMPLES, no metrics
+    entries = dict(line.split(",", 1) for line in log.read_text(encoding="utf-8").splitlines()[1:])
+    assert entries["softmax_beta"] == "10.0" and entries["failure_normalized_threshold"] == "0.05"
+    assert entries["samples.ffhq"] == "1" and entries["evaluable.ffhq"] == "0"
+    assert entries["excluded.ffhq.no_annotation"] == "1"
+    assert "excluded.open.no_annotation" not in entries
+
+    baseline.write_tables(rows, tables)
+    baseline.write_run_log(rows, tables, tmp_path)
+    assert {name: (tables / name).read_bytes() for name in first} == first  # reruns are identical

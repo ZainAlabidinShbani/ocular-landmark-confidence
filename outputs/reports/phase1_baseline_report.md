@@ -47,7 +47,7 @@ awareness.**
 
 This version (v1) corrects two defects in the FFHQ evaluation of the first draft (v0), described in §6.1.
 The v0 headline figures are retained in Table 3 for traceability. The Phase 1 deliverable is complete:
-a reproducible pipeline, metric tables, 300 DPI figures and a unit-test suite (40 tests passing).
+a reproducible pipeline, metric tables, 300 DPI figures and a unit-test suite (47 tests passing).
 
 ---
 
@@ -303,10 +303,11 @@ inflating $\boldsymbol{\Sigma}_1$ and pulling $\boldsymbol{\mu}_1$ away from the
 | `outputs/tables/phase1_baseline_landmark1.csv` | `scripts/01_baseline_landmark1.py` | Table 1 headline metrics |
 | `outputs/tables/phase1_baseline_landmark1_by_split.csv` | same | Table 2 per-split metrics |
 | `outputs/tables/phase1_baseline_landmark1_samples.csv` | same | one row per eye (regenerated locally, not versioned) |
+| `outputs/tables/phase1_baseline_landmark1_run_log.csv` | same | parameters, package versions, samples and exclusions per split |
 | `outputs/figures/phase1_landmark1_risk_coverage.png` | same | Figure 1 (300 DPI) |
 | `outputs/figures/phase1_landmark1_error_scatter.png` | same | Figure 2 (300 DPI) |
 | `outputs/figures/phase1_landmark1_heatmap_distribution.png` | same | Figure 3 (300 DPI) |
-| `tests/test_landmark1_baseline.py` | `pytest` | 40 unit tests |
+| `tests/test_landmark1_baseline.py` | `pytest` | 47 unit tests |
 
 ---
 
@@ -318,9 +319,12 @@ inflating $\boldsymbol{\Sigma}_1$ and pulling $\boldsymbol{\mu}_1$ away from the
   enforces the $(64,64,7)$ / $(7,2)$ tensor contracts.
 * Pooled, per-split and per-sample tables, and three 300 DPI figures.
 * A ground-truth evaluation path for FFHQ, based on the recovered crop transform.
-* A unit-test suite of 40 passing tests. It covers the tensor contracts, $d_{0,2}$ similarity invariance,
+* A unit-test suite of 47 passing tests. It covers the tensor contracts, $d_{0,2}$ similarity invariance,
   closed-form spatial-softmax moments and $\mathrm{ERE}_1$, crop-transform recovery, FFHQ pairing and
-  ground-truth scoring, and AUSE/ECE sanity cases.
+  ground-truth scoring, the Spearman conventions (monotonic fixtures, average-rank ties, constant and
+  insufficient inputs), AUSE/ECE sanity cases, and byte-identical reruns of the tables and run log.
+* A run log recording the parameters, package versions and per-split exclusions
+  (9 706 FFHQ eyes without human annotation; no crop-fit rejections).
 
 **Findings.**
 

@@ -66,13 +66,15 @@ checkout: `New-Item -ItemType Junction -Path data\raw\iris_confidence -Target <m
 ```powershell
 py -3.13 -m venv .venv; .\.venv\Scripts\Activate.ps1; python -m pip install -r requirements.txt
 pytest                                      # unit tests (pytest.ini sets pythonpath=.)
-python scripts/01_baseline_landmark1.py     # full Phase 1 baseline, ~2 min on 12,889 eyes
+python scripts/01_baseline_landmark1.py     # full Phase 1 baseline, ~2 min on 12,959 eyes
+                                            # options: --data-dir, --output-dir, --input <archive.npz>
 ```
 
 The baseline writes:
 - `outputs/tables/phase1_baseline_landmark1.csv`: headline metrics (`metric,value,unit`)
 - `outputs/tables/phase1_baseline_landmark1_by_split.csv`: the same metrics per split
-- `outputs/tables/phase1_baseline_landmark1_samples.csv`: per-eye rows
+- `outputs/tables/phase1_baseline_landmark1_samples.csv`: per-eye rows (not versioned)
+- `outputs/tables/phase1_baseline_landmark1_run_log.csv`: configuration, environment and per-split exclusions (`key,value`)
 - `outputs/figures/phase1_landmark1_{risk_coverage,error_scatter,heatmap_distribution}.png` (300 DPI)
 
 Reference output (v1, current code): 12,959 samples / 3,253 evaluable, Spearman ρ −0.821711,

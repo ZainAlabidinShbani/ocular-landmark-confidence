@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import csv
 from pathlib import Path
+import platform
 import sys
 
 import matplotlib
@@ -14,6 +15,8 @@ from matplotlib.colors import LinearSegmentedColormap, LogNorm
 from matplotlib.patches import Ellipse
 import numpy as np
 from scipy.stats import pearsonr, spearmanr
+import scipy
+import sklearn
 from sklearn.metrics import roc_auc_score
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -25,8 +28,43 @@ from src.data_loader import EyeDataLoader, EyeSample
 from src.heatmap_moments import heatmap_moments
 
 TARGET_LANDMARK = 1
+BETA = 10.0  # spatial-softmax sharpness
+TEMPERATURE = 1.0
+FAILURE_PIXEL_THRESHOLD = 1.0  # heatmap px
+FAILURE_NORMALIZED_THRESHOLD = 0.05  # fraction of d_02; also the ECE success threshold
+ECE_BINS = 10
+MIN_CORRELATION_SAMPLES = 3
 MAX_CROP_FIT_RMSE = 1.0  # heatmap px; worse fits mean the detector itself failed
-GROUND_TRUTH_DIR = PROJECT_ROOT / "data" / "raw" / "iris_confidence" / "ground_truth" / "FFHQ_00_01"
+DATA_DIR = PROJECT_ROOT / "data" / "raw" / "iris_confidence"
+GROUND_TRUTH_DIR = DATA_DIR / "ground_truth" / "FFHQ_00_01"
+OUTPUT_DIR = PROJECT_ROOT / "outputs"
+
+
+def spearman_correlation(
+    a: np.ndarray, b: np.ndarray, min_samples: int = MIN_CORRELATION_SAMPLES,
+) -> tuple[float, float]:
+    """Return Spearman ``(rho, two-sided p)`` between paired 1-D samples ``a`` and ``b``.
+
+    Conventions:
+    * ties receive average ranks (SciPy's default);
+    * mismatched shapes, non-finite values or fewer than ``min_samples`` pairs raise ``ValueError``;
+    * a constant input has no defined rank correlation and returns ``(nan, nan)`` without a warning.
+
+    For ``(c_1, e_1)`` a *negative* rho is desired (higher confidence, lower error); for
+    ``(ERE_1, e_1)`` a *positive* rho is desired.
+    """
+    a = np.asarray(a, dtype=float)
+    b = np.asarray(b, dtype=float)
+    if a.ndim != 1 or a.shape != b.shape:
+        raise ValueError(f"Spearman inputs must be paired 1-D arrays; got {a.shape} and {b.shape}")
+    if not (np.all(np.isfinite(a)) and np.all(np.isfinite(b))):
+        raise ValueError("Spearman inputs must be finite")
+    if len(a) < min_samples:
+        raise ValueError(f"Spearman correlation needs at least {min_samples} pairs; got {len(a)}")
+    if np.ptp(a) == 0 or np.ptp(b) == 0:
+        return float("nan"), float("nan")
+    result = spearmanr(a, b)
+    return float(result.statistic), float(result.pvalue)
 
 
 def ause(confidence: np.ndarray, errors: np.ndarray) -> float:
@@ -37,13 +75,13 @@ def ause(confidence: np.ndarray, errors: np.ndarray) -> float:
     return float(np.mean(risk - oracle))
 
 
-def reliability_bins(confidence: np.ndarray, errors: np.ndarray, n_bins: int = 10) -> np.ndarray:
+def reliability_bins(confidence: np.ndarray, errors: np.ndarray, n_bins: int = ECE_BINS) -> np.ndarray:
     """Return ``(n_nonempty, 3)`` rows of ``(mean confidence, success rate, sample fraction)``.
 
     Equal-width confidence bins on ``[0, 1]``; success is ``errors <= 0.05`` (normalised error).
     """
     confidence = np.clip(confidence, 0.0, 1.0)
-    correct = (errors <= 0.05).astype(float)
+    correct = (errors <= FAILURE_NORMALIZED_THRESHOLD).astype(float)
     bins = np.linspace(0.0, 1.0, n_bins + 1)
     rows = []
     for low, high in zip(bins[:-1], bins[1:]):
@@ -59,14 +97,14 @@ def expected_calibration_error(confidence: np.ndarray, errors: np.ndarray) -> fl
     return float(np.sum(bins[:, 2] * np.abs(bins[:, 0] - bins[:, 1])))
 
 
-def evaluate_sample(sample: EyeSample) -> dict[str, object]:
+def evaluate_sample(sample: EyeSample, ground_truth_dir: Path | None = None) -> dict[str, object]:
     if sample.heatmap.shape != (64, 64, 7):
         raise ValueError(f"{sample.heatmap_path} violates heatmap contract")
     if sample.final_coords.shape != (7, 2):
         raise ValueError(f"{sample.heatmap_path} violates coordinate contract")
-    moments = heatmap_moments(sample.heatmap[:, :, TARGET_LANDMARK])
+    moments = heatmap_moments(sample.heatmap[:, :, TARGET_LANDMARK], beta=BETA, temperature=TEMPERATURE)
     predicted = np.asarray(moments["mean"])
-    coords, target_source, fit_rmse = _coordinates_in_heatmap_space(sample)
+    coords, target_source, fit_rmse = _coordinates_in_heatmap_space(sample, ground_truth_dir)
     row: dict[str, object] = {
         "split": sample.split,
         "sample_id": sample.sample_id,
@@ -107,12 +145,14 @@ def evaluate_sample(sample: EyeSample) -> dict[str, object]:
         "d02": d02,
         "l2_pixel_error": pixel_error,
         "l2_normalized_error": normalized_error,
-        "failure": int(pixel_error > 1.0 or normalized_error > 0.05),
+        "failure": int(pixel_error > FAILURE_PIXEL_THRESHOLD or normalized_error > FAILURE_NORMALIZED_THRESHOLD),
     })
     return row
 
 
-def _coordinates_in_heatmap_space(sample: EyeSample) -> tuple[np.ndarray | None, str, float]:
+def _coordinates_in_heatmap_space(
+    sample: EyeSample, ground_truth_dir: Path | None = None,
+) -> tuple[np.ndarray | None, str, float]:
     """Return ``(coords, target_source, crop_fit_rmse)`` with coords in the 64-px heatmap frame.
 
     Open/closed outputs are already in the heatmap frame and have no human annotation, so the
@@ -124,7 +164,8 @@ def _coordinates_in_heatmap_space(sample: EyeSample) -> tuple[np.ndarray | None,
     coords = np.asarray(sample.final_coords, dtype=float)
     if sample.split != "ffhq":
         return coords, "detector", float("nan")
-    annotation_path = GROUND_TRUTH_DIR / "annotations_pts" / f"{sample.sample_id}_{sample.eye[0]}_pts.txt"
+    ground_truth_dir = GROUND_TRUTH_DIR if ground_truth_dir is None else ground_truth_dir
+    annotation_path = ground_truth_dir / "annotations_pts" / f"{sample.sample_id}_{sample.eye[0]}_pts.txt"
     if not annotation_path.exists():
         return None, "none", float("nan")
     annotated = np.loadtxt(annotation_path, dtype=float)
@@ -167,13 +208,14 @@ def compute_metrics(rows: list[dict[str, object]]) -> dict[str, float]:
     normalized = np.asarray([row["l2_normalized_error"] for row in valid], dtype=float)
     ere = np.asarray([row["ere_1"] for row in valid], dtype=float)
     failure = np.asarray([row["failure"] for row in valid], dtype=int)
-    rank_confidence = spearmanr(confidence, errors)
-    rank_ere = spearmanr(ere, errors)
+    rho, rho_p = spearman_correlation(confidence, errors)
+    rho_ere, rho_ere_p = spearman_correlation(ere, errors)
+    constant = np.ptp(confidence) == 0 or np.ptp(errors) == 0
     return {
         "n_samples": len(rows),
         "n_evaluable": len(valid),
-        "spearman_rho": float(rank_confidence.statistic),
-        "pearson_r": float(pearsonr(confidence, errors).statistic),
+        "spearman_rho": rho,
+        "pearson_r": float("nan") if constant else float(pearsonr(confidence, errors).statistic),
         "ause": ause(confidence, errors),
         "failure_auroc": float(roc_auc_score(failure, -confidence)) if len(np.unique(failure)) > 1 else float("nan"),
         "ece": expected_calibration_error(confidence, normalized),
@@ -182,9 +224,9 @@ def compute_metrics(rows: list[dict[str, object]]) -> dict[str, float]:
         "mean_l2_normalized_error": float(normalized.mean()),
         "failure_rate": float(failure.mean()),
         "n_failures": int(failure.sum()),
-        "spearman_p": float(rank_confidence.pvalue),
-        "spearman_rho_ere_1": float(rank_ere.statistic),
-        "spearman_p_ere_1": float(rank_ere.pvalue),
+        "spearman_p": rho_p,
+        "spearman_rho_ere_1": rho_ere,
+        "spearman_p_ere_1": rho_ere_p,
     }
 
 
@@ -232,7 +274,7 @@ def _save_error_scatter(valid: list[dict[str, object]], path: Path) -> None:
             mask = splits == split
             ax.scatter(values[mask], np.maximum(errors[mask], floor), s=7, alpha=0.45, linewidths=0,
                        color=SPLIT_COLORS.get(split, MUTED), label=f"{split} (n={mask.sum():,})")
-        rho = spearmanr(values, errors).statistic
+        rho, _ = spearman_correlation(values, errors)
         ax.text(0.03, 0.97, f"Spearman $\\rho$ = {rho:.3f}", transform=ax.transAxes, va="top", fontsize=10, color=INK,
                 bbox=dict(facecolor="white", edgecolor="none", alpha=0.85, pad=2))
         ax.set_yscale("log")
@@ -280,7 +322,7 @@ def _save_heatmap_distribution(valid: list[dict[str, object]], path: Path) -> No
         members = [row for row in valid if row["split"] == split]
         ere = np.asarray([row["ere_1"] for row in members], dtype=float)
         row = members[int(np.argsort(ere)[len(ere) // 2])]  # median-ERE_1 representative
-        moments = heatmap_moments(np.asarray(row["heatmap"]))
+        moments = heatmap_moments(np.asarray(row["heatmap"]), beta=BETA, temperature=TEMPERATURE)
         probabilities = np.asarray(moments["probabilities"])
         image = ax.imshow(probabilities, cmap=HEATMAP_CMAP, origin="upper",
                           norm=LogNorm(vmin=probabilities.min(), vmax=probabilities.max()))
@@ -314,7 +356,7 @@ def save_figures(rows: list[dict[str, object]], output_dir: Path) -> None:
     _save_heatmap_distribution(valid, output_dir / "phase1_landmark1_heatmap_distribution.png")
 
 
-def run(input_path: Path | None = None) -> list[dict[str, object]]:
+def run(input_path: Path | None = None, data_dir: Path = DATA_DIR) -> list[dict[str, object]]:
     if input_path is not None:
         with np.load(input_path, allow_pickle=True) as archive:
             heatmaps = np.asarray(archive["heatmaps"], dtype=np.float32)
@@ -325,8 +367,9 @@ def run(input_path: Path | None = None) -> list[dict[str, object]]:
             sample = EyeSample("archive", str(index), "unknown", input_path, input_path, heatmaps[index], coords[index], np.ones(7))
             rows.append(evaluate_sample(sample))
         return rows
-    loader = EyeDataLoader(PROJECT_ROOT / "data" / "raw" / "iris_confidence")
-    return [evaluate_sample(sample) for sample in loader.iter_samples()]
+    loader = EyeDataLoader(data_dir)
+    ground_truth_dir = data_dir / "ground_truth" / "FFHQ_00_01"
+    return [evaluate_sample(sample, ground_truth_dir) for sample in loader.iter_samples()]
 
 
 
@@ -348,7 +391,9 @@ def write_tables(rows: list[dict[str, object]], table_dir: Path) -> dict[str, di
     metrics = {"all": compute_metrics(rows)}
     for split in dict.fromkeys(row["split"] for row in rows):
         split_rows = [row for row in rows if row["split"] == split]
-        metrics[split] = compute_metrics(split_rows) if _valid(split_rows) else {"n_samples": len(split_rows), "n_evaluable": 0}
+        n_evaluable = len(_valid(split_rows))
+        metrics[split] = (compute_metrics(split_rows) if n_evaluable >= MIN_CORRELATION_SAMPLES
+                          else {"n_samples": len(split_rows), "n_evaluable": n_evaluable})
     with (table_dir / "phase1_baseline_landmark1.csv").open("w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
         writer.writerow(["metric", "value", "unit"])
@@ -369,15 +414,81 @@ def write_tables(rows: list[dict[str, object]], table_dir: Path) -> dict[str, di
     return metrics
 
 
+def exclusion_counts(rows: list[dict[str, object]]) -> dict[str, dict[str, int]]:
+    """Count non-evaluable samples per split by reason."""
+    counts: dict[str, dict[str, int]] = {}
+    for row in rows:
+        if np.isfinite(float(row["l2_pixel_error"])):
+            continue
+        reason = "no_annotation" if row["target_source"] == "none" else "crop_fit_rejected"
+        split_counts = counts.setdefault(str(row["split"]), {})
+        split_counts[reason] = split_counts.get(reason, 0) + 1
+    return counts
+
+
+def _portable(path: Path) -> str:
+    """Path relative to the project root when possible, so logs carry no machine-local prefix."""
+    try:
+        return Path(path).resolve().relative_to(PROJECT_ROOT).as_posix()
+    except ValueError:
+        return Path(path).as_posix()
+
+
+def write_run_log(rows: list[dict[str, object]], table_dir: Path, source: Path) -> Path:
+    """Write this run's configuration, environment and per-split exclusions as ``key,value`` rows.
+
+    The pipeline has no stochastic component, so reruns on the same inputs give identical tables.
+    """
+    table_dir.mkdir(parents=True, exist_ok=True)
+    entries: list[tuple[str, object]] = [
+        ("script", "scripts/01_baseline_landmark1.py"),
+        ("source", _portable(source)),
+        ("target_landmark", TARGET_LANDMARK),
+        ("softmax_beta", BETA),
+        ("softmax_temperature", TEMPERATURE),
+        ("failure_pixel_threshold_px", FAILURE_PIXEL_THRESHOLD),
+        ("failure_normalized_threshold", FAILURE_NORMALIZED_THRESHOLD),
+        ("ece_bins", ECE_BINS),
+        ("min_correlation_samples", MIN_CORRELATION_SAMPLES),
+        ("max_crop_fit_rmse_px", MAX_CROP_FIT_RMSE),
+        ("normalization", "d_02 = ||p_0 - p_2||_2 in the 64-px heatmap frame"),
+        ("spearman_ties", "average ranks"),
+        ("stochastic_components", "none"),
+        ("python", platform.python_version()),
+        ("numpy", np.__version__),
+        ("scipy", scipy.__version__),
+        ("scikit_learn", sklearn.__version__),
+        ("matplotlib", matplotlib.__version__),
+    ]
+    for split in dict.fromkeys(str(row["split"]) for row in rows):
+        split_rows = [row for row in rows if row["split"] == split]
+        entries.append((f"samples.{split}", len(split_rows)))
+        entries.append((f"evaluable.{split}", len(_valid(split_rows))))
+    for split, reasons in exclusion_counts(rows).items():
+        for reason, count in sorted(reasons.items()):
+            entries.append((f"excluded.{split}.{reason}", count))
+    path = table_dir / "phase1_baseline_landmark1_run_log.csv"
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["key", "value"])
+        writer.writerows(entries)
+    return path
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, help="Optional contract-compatible .npz archive.")
+    parser.add_argument("--data-dir", type=Path, default=DATA_DIR,
+                        help="Dataset root holding open/, closed/, ffhq/ and ground_truth/.")
+    parser.add_argument("--output-dir", type=Path, default=OUTPUT_DIR,
+                        help="Root directory for tables/ and figures/.")
     args = parser.parse_args()
-    rows = run(args.input)
+    rows = run(args.input, args.data_dir)
     if not rows:
         raise RuntimeError("No complete heatmap/output pairs were found in the configured dataset.")
-    metrics = write_tables(rows, PROJECT_ROOT / "outputs" / "tables")
-    save_figures(rows, PROJECT_ROOT / "outputs" / "figures")
+    metrics = write_tables(rows, args.output_dir / "tables")
+    write_run_log(rows, args.output_dir / "tables", args.input if args.input is not None else args.data_dir)
+    save_figures(rows, args.output_dir / "figures")
     overall = metrics["all"]
     print("Phase 1 Landmark 1 evaluation")
     print(f"samples={overall['n_samples']} | evaluable={overall['n_evaluable']} | "

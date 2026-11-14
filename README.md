@@ -98,4 +98,5 @@ Outputs:
 - `outputs/tables/phase1_baseline_landmark1.csv`: headline metrics
 - `outputs/tables/phase1_baseline_landmark1_by_split.csv`: metrics per split
 - `outputs/tables/phase1_baseline_landmark1_samples.csv`: per-eye rows
+- `outputs/tables/phase1_baseline_landmark1_run_log.csv`: run configuration, package versions and per-split exclusions
 - `outputs/figures/phase1_landmark1_{risk_coverage,error_scatter,heatmap_distribution}.png` (300 DPI)
