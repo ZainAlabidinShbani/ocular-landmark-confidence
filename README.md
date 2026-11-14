@@ -5,7 +5,7 @@ Master's thesis project on confidence estimation for ocular landmark localizatio
 
 **Author:** Zain Alabidin Shbani - M2 PAR UCA
 
-**Supervisor:** Prof. Thierry Chateau
+**Supervisors:** Prof. Thierry Chateau, Xavier Naturel
 
 The goal is to estimate how trustworthy each ocular landmark predicted by the FittingBox eye detector
 is, starting with **Landmark 1 (iris centre)**.

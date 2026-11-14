@@ -37,17 +37,26 @@ def ause(confidence: np.ndarray, errors: np.ndarray) -> float:
     return float(np.mean(risk - oracle))
 
 
-def expected_calibration_error(confidence: np.ndarray, errors: np.ndarray) -> float:
-    """ECE for confidence-calibrated success at the scale-invariant threshold."""
+def reliability_bins(confidence: np.ndarray, errors: np.ndarray, n_bins: int = 10) -> np.ndarray:
+    """Return ``(n_nonempty, 3)`` rows of ``(mean confidence, success rate, sample fraction)``.
+
+    Equal-width confidence bins on ``[0, 1]``; success is ``errors <= 0.05`` (normalised error).
+    """
     confidence = np.clip(confidence, 0.0, 1.0)
     correct = (errors <= 0.05).astype(float)
-    bins = np.linspace(0.0, 1.0, 11)
-    result = 0.0
+    bins = np.linspace(0.0, 1.0, n_bins + 1)
+    rows = []
     for low, high in zip(bins[:-1], bins[1:]):
         mask = (confidence >= low) & (confidence <= high if high == 1 else confidence < high)
         if np.any(mask):
-            result += mask.mean() * abs(confidence[mask].mean() - correct[mask].mean())
-    return float(result)
+            rows.append((confidence[mask].mean(), correct[mask].mean(), mask.mean()))
+    return np.asarray(rows, dtype=float).reshape(-1, 3)
+
+
+def expected_calibration_error(confidence: np.ndarray, errors: np.ndarray) -> float:
+    """ECE for confidence-calibrated success at the scale-invariant threshold."""
+    bins = reliability_bins(confidence, errors)
+    return float(np.sum(bins[:, 2] * np.abs(bins[:, 0] - bins[:, 1])))
 
 
 def evaluate_sample(sample: EyeSample) -> dict[str, object]:
@@ -190,9 +199,12 @@ def _save_risk_coverage(valid: list[dict[str, object]], path: Path) -> None:
     fig, (left, right) = plt.subplots(1, 2, figsize=(10, 4.2))
     left.plot(coverage, risk, color=SPLIT_COLORS["open"], linewidth=2, label="Ranked by detector confidence $c_1$")
     left.plot(coverage, oracle, color=MUTED, linewidth=2, linestyle="--", label="Oracle (ranked by true error)")
+    # Random rejection: the expected risk of a uniformly random subset is the overall mean error.
+    left.plot(coverage, np.full_like(coverage, errors.mean()), color=MUTED, linewidth=1.5, linestyle=":",
+              label=f"Random rejection (mean = {errors.mean():.2f} px)")
     left.set(xlabel="Coverage (fraction of samples retained)", ylabel="Mean L2 pixel error of retained set (px)",
              title="Risk-coverage curve", xlim=(0, 1), ylim=(0, None))
-    left.legend(frameon=False, fontsize=9, loc="upper left")
+    left.legend(frameon=False, fontsize=9, loc="center left")
     right.fill_between(coverage, 0, sparsification, color=SPLIT_COLORS["open"], alpha=0.18, linewidth=0)
     right.plot(coverage, sparsification, color=SPLIT_COLORS["open"], linewidth=2)
     right.text(0.03, 0.97, f"AUSE = {sparsification.mean():.4f} px\nN = {len(valid):,} evaluable",
@@ -211,7 +223,8 @@ def _save_error_scatter(valid: list[dict[str, object]], path: Path) -> None:
     errors = np.asarray([row["l2_pixel_error"] for row in valid], dtype=float)
     splits = np.asarray([row["split"] for row in valid])
     floor = 1e-2
-    fig, axes = plt.subplots(1, 2, figsize=(10, 4.4), sharey=True)
+    fig, axes = plt.subplots(1, 3, figsize=(15, 4.6))
+    axes[1].sharey(axes[0])
     for ax, key, label in ((axes[0], "confidence", "Detector confidence $c_1$"),
                            (axes[1], "ere_1", "Expected radial error ERE$_1$ (px)")):
         values = np.asarray([row[key] for row in valid], dtype=float)
@@ -226,11 +239,31 @@ def _save_error_scatter(valid: list[dict[str, object]], path: Path) -> None:
         ax.set(xlabel=label)
         _style(ax)
     axes[0].set_ylabel("Measured L2 pixel error (px, log scale)")
+    axes[1].tick_params(labelleft=False)
     axes[1].legend(frameon=False, fontsize=9, loc="lower right", markerscale=2.5)
+    _plot_reliability(axes[2], valid, splits)
     fig.suptitle("Landmark 1: predicted uncertainty vs measured localisation error", fontsize=12, color=INK)
     fig.tight_layout()
     fig.savefig(path, dpi=300)
     plt.close(fig)
+
+
+def _plot_reliability(ax: plt.Axes, valid: list[dict[str, object]], splits: np.ndarray) -> None:
+    """Reliability diagram of c_1 against success (e_norm <= 0.05), with the ECE binning."""
+    confidence = np.asarray([row["confidence"] for row in valid], dtype=float)
+    normalized = np.asarray([row["l2_normalized_error"] for row in valid], dtype=float)
+    ax.plot([0, 1], [0, 1], color=MUTED, linewidth=1.2, linestyle="--", label="Perfect calibration")
+    groups = [(split, splits == split, SPLIT_COLORS.get(split, MUTED), 1.8) for split in dict.fromkeys(splits)]
+    groups.append(("pooled", np.ones(len(valid), dtype=bool), INK, 2.2))
+    for name, mask, color, width in groups:
+        bins = reliability_bins(confidence[mask], normalized[mask])
+        ece = expected_calibration_error(confidence[mask], normalized[mask])
+        ax.plot(bins[:, 0], bins[:, 1], color=color, linewidth=width, marker="o", markersize=5,
+                markeredgecolor="white", markeredgewidth=1, label=f"{name} (ECE = {ece:.3f})")
+    ax.set(xlabel="Mean detector confidence $c_1$ in bin", ylabel="Empirical success rate ($\\tilde e_1 \\leq 0.05$)",
+           title="Calibration curve (10 equal-width bins)", xlim=(0, 1), ylim=(-0.02, 1.02))
+    ax.legend(frameon=False, fontsize=8, loc="lower right")
+    _style(ax)
 
 
 def _covariance_ellipse(ax: plt.Axes, mean: np.ndarray, covariance: np.ndarray, k: float, **kwargs) -> None:
@@ -259,7 +292,9 @@ def _save_heatmap_distribution(valid: list[dict[str, object]], path: Path) -> No
         ax.plot(row["target_x"], row["target_y"], marker="+", color=SPLIT_COLORS["ffhq"], markersize=11,
                 markeredgewidth=2, linestyle="none", label="Target $p_1$")
         ax.set_title(f"{split}: {row['sample_id']} ({row['eye']})\nERE$_1$={row['ere_1']:.2f} px, "
-                     f"$c_1$={row['confidence']:.3f}, err={row['l2_pixel_error']:.2f} px", fontsize=9, color=INK)
+                     f"$c_1$={row['confidence']:.3f}, err={row['l2_pixel_error']:.2f} px\n"
+                     f"PDR={row['pdr_1']:.3f}, anisotropy $\\lambda_1/\\lambda_2$={row['anisotropy_1']:.2f}",
+                     fontsize=9, color=INK)
         ax.set(xlim=(-0.5, 63.5), ylim=(63.5, -0.5), xlabel="x (heatmap px)", ylabel="y (heatmap px)")
         ax.tick_params(colors=MUTED, labelsize=8)
         fig.colorbar(image, ax=ax, fraction=0.046, pad=0.04).set_label("$P_1(x, y)$ (log scale)", fontsize=8)

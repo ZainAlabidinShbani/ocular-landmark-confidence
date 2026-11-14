@@ -5,14 +5,25 @@
 |---|---|
 | **Author** | Zain Alabidin Shbani, M2 PAR, Université Clermont Auvergne |
 | **Industrial partner** | FittingBox |
-| **Supervisor** | Prof. Thierry Chateau |
+| **Supervisors** | Prof. Thierry Chateau; Xavier Naturel |
 | **Milestone** | Phase 1, due 15 November 2026 |
-| **Date** | 9 November 2026 |
+| **Date** | 14 November 2026 |
 | **Code** | `scripts/01_baseline_landmark1.py`, `src/` |
 
 ---
 
 ## 1. Executive summary
+
+**Milestone objectives (15 November 2026).** Phase 1 was scoped to deliver:
+
+1. a validated data pipeline enforcing the tensor contracts $\mathbf{H} \in [0,1]^{64\times64\times7}$ and
+   $\mathbf{P} \in \mathbb{R}^{7\times2}$;
+2. a reproducible evaluation of Landmark 1 (iris centre) with scale-normalised error;
+3. a benchmark of the detector confidence $c_1$ and the heatmap-derived $\mathrm{ERE}_1$ against measured error
+   (correlation, sparsification, failure detection, calibration);
+4. publication-quality figures and this report.
+
+All four are delivered (§8).
 
 This report documents the reproducible Phase 1 baseline for confidence estimation of
 **Landmark 1 (iris centre)**. The pipeline evaluates all $N = 12\,959$ eyes produced by the FittingBox
@@ -88,7 +99,19 @@ $$
 $$
 
 $\boldsymbol{\mu}_1$ is the soft-argmax prediction. The eigenvalues $\lambda_1 \ge \lambda_2$ of $\boldsymbol{\Sigma}_1$ define the
-$k\sigma$ ellipses of Figure 3 and the anisotropy $\lambda_1/\lambda_2$.
+$k\sigma$ ellipses of Figure 3 and the anisotropy $A_1 = \lambda_1/\lambda_2 \ge 1$ ($A_1 = 1$ for an isotropic
+distribution).
+
+**Peak dominance ratio.** Let $m^{(1)} \ge m^{(2)}$ be the heatmap values of the two strongest peaks of
+$H$ retained by non-maximum suppression (radius 5 px). Then
+
+$$
+\mathrm{PDR}_1 = \frac{m^{(2)}}{m^{(1)}} \in [0, 1].
+$$
+
+A value near 0 indicates a single dominant mode; a value near 1 indicates a competing secondary mode.
+$A_1$ and $\mathrm{PDR}_1$ are written to the per-sample table and shown in Figure 3, but are not yet
+benchmarked as confidence signals (Phase 2).
 
 ### 3.3 Expected Radial Error
 
@@ -250,23 +273,40 @@ should still not be read as evidence of localisation-aware confidence (§6.2).
 ![Figure 1](../figures/phase1_landmark1_risk_coverage.png)
 
 **Figure 1.** *Left:* risk-coverage curves, i.e. the mean $e_1$ of the retained set when samples are
-discarded in order of increasing $c_1$ (blue) or of decreasing true error (oracle, dashed).
+discarded in order of increasing $c_1$ (blue) or of decreasing true error (oracle, dashed). The dotted
+line is the expected risk of random rejection, equal to the overall mean $e_1 = 3.15$ px at every coverage.
 *Right:* sparsification error $R_c - R_{\text{oracle}}$; its mean is the AUSE ($0.170$ px). The minimum near
 60% coverage is where the open and FFHQ eyes (59.9% of the evaluable set) are exhausted and closed eyes
 begin to be admitted. Within each block, the ordering by $c_1$ is far from the oracle.
 
 ![Figure 2](../figures/phase1_landmark1_error_scatter.png)
 
-**Figure 2.** Measured $e_1$ (log scale) against $c_1$ (left) and $\mathrm{ERE}_1$ (right), coloured by split. The
+**Figure 2.** Measured $e_1$ (log scale) against $c_1$ (left) and $\mathrm{ERE}_1$ (centre), coloured by split. The
 pooled correlation is carried by the separation of the open (blue) and closed (orange) clusters. FFHQ
 eyes scored against human annotation (green) fall within the open-eye cluster, with no visible trend in $c_1$.
+*Right:* calibration curve of $c_1$ against the empirical success rate $\Pr[\tilde e_1 \le 0.05]$, using the
+same 10 equal-width bins as the ECE, per split and pooled. Points above the diagonal indicate
+under-confidence, which is the case for open and FFHQ eyes at every populated bin.
 
 ![Figure 3](../figures/phase1_landmark1_heatmap_distribution.png)
 
 **Figure 3.** The spatial-softmax distribution $P_1$ (log colour scale) for the median-$\mathrm{ERE}_1$ eye of each
 split, with $1\sigma$/$2\sigma$/$3\sigma$ covariance ellipses of $\boldsymbol{\Sigma}_1$, the softmax mean $\boldsymbol{\mu}_1$ (×) and the
-target $\mathbf{p}_1$ (+; the human annotation for FFHQ). The closed-eye example shows background mass
+target $\mathbf{p}_1$ (+; the human annotation for FFHQ). Each panel title also reports $\mathrm{PDR}_1$ and
+the anisotropy $A_1$ of the example. The closed-eye example shows background mass
 inflating $\boldsymbol{\Sigma}_1$ and pulling $\boldsymbol{\mu}_1$ away from the mode.
+
+**Table 4.** Reproducible artefacts. All tables and figures are produced by the script; none is edited by hand.
+
+| Artefact | Produced by | Content |
+|---|---|---|
+| `outputs/tables/phase1_baseline_landmark1.csv` | `scripts/01_baseline_landmark1.py` | Table 1 headline metrics |
+| `outputs/tables/phase1_baseline_landmark1_by_split.csv` | same | Table 2 per-split metrics |
+| `outputs/tables/phase1_baseline_landmark1_samples.csv` | same | one row per eye (regenerated locally, not versioned) |
+| `outputs/figures/phase1_landmark1_risk_coverage.png` | same | Figure 1 (300 DPI) |
+| `outputs/figures/phase1_landmark1_error_scatter.png` | same | Figure 2 (300 DPI) |
+| `outputs/figures/phase1_landmark1_heatmap_distribution.png` | same | Figure 3 (300 DPI) |
+| `tests/test_landmark1_baseline.py` | `pytest` | 40 unit tests |
 
 ---
 

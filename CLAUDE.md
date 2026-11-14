@@ -4,7 +4,7 @@
 
 Master 2 thesis (M2 PAR, Université Clermont Auvergne, in collaboration with FittingBox):
 **"Robust Landmark Confidence Estimation Methodology"**. Author: Zain Alabidin Shbani.
-Supervisor: Prof. Thierry Chateau.
+Supervisors: Prof. Thierry Chateau, Xavier Naturel.
 
 Goal: estimate how trustworthy each ocular landmark predicted by the FittingBox eye detector is,
 starting with **Landmark 1 (iris centre)**. Phase 1 (milestone **15 Nov 2026**) is a reproducible
