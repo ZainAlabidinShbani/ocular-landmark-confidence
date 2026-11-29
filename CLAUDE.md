@@ -1,5 +1,12 @@
 # CLAUDE.md
 
+## Mandatory Reference Rule
+
+Before planning, coding, or modifying anything in any future session, **always read [`docs/reference/PROJECT_SPEC.md`](docs/reference/PROJECT_SPEC.md) and check all files inside `docs/reference/` first**.
+
+- Treat `docs/reference/` as the authoritative ground-truth specification for the project (supervisors, problem statement, ocular topology, tensor contracts, active scope, and CV/normalization constraints).
+- Never contradict the definitions or constraints in `docs/reference/` without explicit user approval.
+
 ## Project context
 
 Master 2 thesis (M2 PAR, Université Clermont Auvergne, in collaboration with FittingBox):

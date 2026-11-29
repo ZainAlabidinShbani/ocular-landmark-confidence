@@ -8,6 +8,12 @@ Master's thesis project on confidence estimation and eye-state reliability for o
 
 ---
 
+## Project Reference
+
+The canonical single-source-of-truth specification for this project lives in [`docs/reference/`](docs/reference/) — start with [`docs/reference/PROJECT_SPEC.md`](docs/reference/PROJECT_SPEC.md) before reading or modifying code.
+
+---
+
 ## Current Scope (`open/` + `closed/` Pipeline)
 
 The current analysis focuses strictly on the curated **`open/`** (`1,795` eyes, `eye_state_gt = 1`) and **`closed/`** (`1,306` eyes, `eye_state_gt = 0`) splits (`N = 3,101` eyes across `1,647` unique `subject_id`s), with **zero `ffhq/` or `ground_truth/` usage**.
