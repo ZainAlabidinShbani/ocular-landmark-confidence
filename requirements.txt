@@ -2,7 +2,7 @@ numpy
 scipy
 pandas
 scikit-learn
-lightgbm
+lightgbm==4.5.0  # 4.7.0 causes a Windows LGBM_DatasetSetField access violation with NumPy 1.26.x
 matplotlib
 pyyaml
 python-docx

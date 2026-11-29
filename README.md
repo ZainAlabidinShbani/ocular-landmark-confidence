@@ -1,102 +1,121 @@
 # ocular-landmark-confidence
 
-Master's thesis project on confidence estimation for ocular landmark localization:
+Master's thesis project on confidence estimation and eye-state reliability for ocular landmark localization:
 **Robust Landmark Confidence Estimation Methodology** (M2 PAR, Université Clermont Auvergne, in collaboration with FittingBox).
 
-**Author:** Zain Alabidin Shbani - M2 PAR UCA
-
+**Author:** Zain Alabidin Shbani — M2 PAR UCA  
 **Supervisors:** Prof. Thierry Chateau, Xavier Naturel
 
-The goal is to estimate how trustworthy each ocular landmark predicted by the FittingBox eye detector
-is, starting with **Landmark 1 (iris centre)**.
+---
 
-## Project structure
+## Current Scope (`open/` + `closed/` Pipeline)
 
-- `configs/`: experiment configuration
-- `data/`: raw and processed data (local only, excluded from version control)
-- `src/`: reusable code
-  - `data_loader.py`: dataset loading and tensor-contract validation
-  - `heatmap_moments.py`: spatial-softmax moments and Expected Radial Error
-  - `coordinate_normalizer.py`: inter-canthal scale normalisation
-  - `crop_transform.py`: full-image to heatmap-frame transform recovery (FFHQ)
-- `scripts/`: reproducible experiment entry points (`NN_*.py`)
-- `tests/`: unit tests
-- `notebooks/`: exploratory analyses
-- `outputs/`: generated figures, tables, and reports
+The current analysis focuses strictly on the curated **`open/`** (`1,795` eyes, `eye_state_gt = 1`) and **`closed/`** (`1,306` eyes, `eye_state_gt = 0`) splits (`N = 3,101` eyes across `1,647` unique `subject_id`s), with **zero `ffhq/` or `ground_truth/` usage**.
 
-## Phase 1: Landmark 1 baseline (complete)
+Key engineering invariants enforced across all scripts, notebooks, and tests:
+1. **Independent `64×64` crop frames:** 100% of `open/` and `closed/` coordinates lie in `[0, 64]` (paired L/R iris centers overlap by `7.49 px` mean / `6.11 px` median), so inter-eye distance $d_2$ does not exist and is replaced by intra-eye anatomical scales ($r_{\text{iris}}$ and $d_{0,2}$).
+2. **Ground truth from split membership:** `*_eyes_states.txt` stores the detector's rule-based prediction (`eye_state_pred`), not ground truth (`eye_state_gt`).
+3. **Zero subject leakage in CV:** All ML evaluations use **5-fold `GroupKFold`** grouped by `subject_id` (ensuring paired L/R eyes—including winking subject `044279` present in both `closed/` and `open/`—never split across folds).
 
-**Milestone: 15 Nov 2026.** Full write-up:
-[outputs/reports/phase1_baseline_report.md](outputs/reports/phase1_baseline_report.md).
+---
 
-### What it does
+## Repository Structure
 
-For each eye, the baseline compares two uncertainty signals with the measured L2 localisation error of
-Landmark 1:
-
-- `c_1`: the detector's own confidence score;
-- `ERE_1`: the Expected Radial Error from a spatial softmax over heatmap channel 1 (`beta = 10`, `T = 1`).
-
-| Split | Eyes | Evaluable | Target `p_1` |
-| --- | ---: | ---: | --- |
-| Open | 1,795 | 1,795 | detector `final_coords[1]` (no human label) |
-| Closed | 1,306 | 1,306 | detector `final_coords[1]` (no human label) |
-| FFHQ | 9,858 | 152 | **human annotation**, mapped into the heatmap frame |
-| **Total** | **12,959** | **3,253** | |
-
-Errors are measured in the 64-px heatmap frame and normalised by the inter-canthal distance `d_02`.
-A sample is a failure when `e > 1 px` or `e / d_02 > 0.05`.
-
-### Results (v1)
-
-Pooled and per-split metrics, from `outputs/tables/phase1_baseline_landmark1_by_split.csv`:
-
-| Split | n eval | Spearman ρ(c_1, e) | Failure AUROC | AUSE (px) | ECE | Spearman ρ(ERE_1, e) |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| All (pooled) | 3,253 | −0.822 | 0.984 | 0.170 | 0.238 | +0.824 |
-| Open | 1,795 | −0.359 | 0.958 | 0.093 | 0.349 | +0.397 |
-| Closed | 1,306 | −0.569 | 0.836 | 1.123 | 0.073 | +0.677 |
-| FFHQ (human GT) | 152 | +0.110 (p = 0.18) | 0.382 | 0.351 | 0.362 | +0.201 (p = 0.013) |
-
-### Key findings
-
-1. **The strong pooled metrics are an eye-state effect.** Pooling mixes open and closed eyes, whose
-   confidence and error levels differ greatly, so pooled ρ and AUROC mostly measure open vs closed.
-   Always read the per-split rows.
-2. **`c_1` does not rank true iris-centre error.** On the only human-annotated subset (FFHQ),
-   ρ(c_1, e) = +0.110, p = 0.18, AUROC = 0.38.
-3. **`c_1` is poorly calibrated.** It is under-confident on open and FFHQ eyes, and well calibrated only
-   on closed eyes.
-4. **`ERE_1` is the more promising signal.** It correlates positively with error in every split, and
-   significantly on human ground truth (ρ = +0.201, p = 0.013).
-
-**Limitations.** Open/closed errors are self-referenced (soft-argmax vs the detector's refined argmax),
-not true localisation error. The human ground-truth set is small: 152 eyes from 76 faces, 22 failures,
-and the two eyes of one face are not independent.
-
-### Phase 2 priorities
-
-1. Enlarge the human-annotated set (run the detector on all 1,036 annotated FFHQ faces).
-2. Report eye-state-stratified metrics as the primary result, with face-level bootstrap CIs.
-3. Revisit the failure definition (normalised threshold only, or calibrated to annotation noise).
-4. Recalibrate `c_1`, study the β-sensitivity of `ERE_1`, and train a confidence regressor on heatmap
-   descriptors.
-
-## Reproducing Phase 1
-
-Requires the dataset under `data/raw/iris_confidence/` (not distributed with this repository).
-
-```powershell
-py -3.13 -m venv .venv; .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-pytest                                      # unit tests
-python scripts/01_baseline_landmark1.py     # full baseline, about 2 min
+```
+├── configs/
+│   └── config.yaml
+├── src/
+│   ├── data_loader.py               # Tensor contract validation (64,64,7) / (7,2) and split iterator
+│   ├── coordinate_normalizer.py     # Inter-canthal d_02 scale normalization
+│   ├── crop_transform.py            # Similarity recovery helpers
+│   ├── heatmap_moments.py           # Spatial softmax (β=10, T=1), ERE_1, entropy, Σ_1, PDR, IMC
+│   └── open_closed_geometry.py      # Scale-invariant open/closed geometry & heatmap-energy extraction
+├── scripts/
+│   ├── 01_baseline_landmark1.py     # Legacy Phase 1 baseline script (retained for existing tests)
+│   ├── 02_open_closed_geometry_audit.py
+│   ├── 03_confidence_error_metrics.py
+│   ├── 04_open_closed_ml_benchmark.py
+│   └── 05_generate_methodology_figures.py
+├── notebooks/
+│   ├── 01_Open_Closed_Data_and_Geometry_Audit.ipynb
+│   ├── 02_Confidence_Error_Correlation_and_Covariance.ipynb
+│   └── 03_ML_Benchmark_GroupKFold_and_Error_Analysis.ipynb
+├── tests/
+│   ├── test_landmark1_baseline.py
+│   └── test_open_closed_pipeline.py
+└── outputs/
+    ├── figures/                     # 300 DPI PNGs (methodology, Step 2, Step 3)
+    ├── tables/                      # step1_geometry_audit.csv, step2_*, step3_*
+    └── reports/                     # open_closed_analysis_report.md
 ```
 
-Outputs:
+---
 
-- `outputs/tables/phase1_baseline_landmark1.csv`: headline metrics
-- `outputs/tables/phase1_baseline_landmark1_by_split.csv`: metrics per split
-- `outputs/tables/phase1_baseline_landmark1_samples.csv`: per-eye rows
-- `outputs/tables/phase1_baseline_landmark1_run_log.csv`: run configuration, package versions and per-split exclusions
-- `outputs/figures/phase1_landmark1_{risk_coverage,error_scatter,heatmap_distribution}.png` (300 DPI)
+## Methodology Overview
+
+![Visual Formula Breakdown](outputs/figures/method_01_geometry_and_formulas.png)
+
+![End-to-End Pipeline Architecture](outputs/figures/method_02_pipeline_architecture.png)
+
+Full write-up with embedded figures and diagnostic case studies: [outputs/reports/open_closed_analysis_report.md](outputs/reports/open_closed_analysis_report.md).
+
+---
+
+## Key Results
+
+### Step 1 — Geometry & Scale-Normalized Error Audit (`outputs/tables/step1_geometry_audit.csv`)
+
+| Metric (mean) | Open (`n = 1,795`) | Closed (`n = 1,306`) | All (`N = 3,101`) |
+|---|---:|---:|---:|
+| Iris radius $r_{\text{iris}}$ (px) | `9.6406` | `9.0677` | `9.3993` |
+| Inter-canthal $d_{0,2}$ (px) | `43.1458` | `47.9262` | `45.1591` |
+| Geometric error $d_{1,\text{geom}} / r_{\text{iris}}$ (%) | `14.0849` | `31.1244` | `21.2612` |
+| Decoding error $d_{1,\text{decode}} / r_{\text{iris}}$ (%) | `3.9917` | `84.1921` | `37.7684` |
+| $\mathrm{ERE}_1 / r_{\text{iris}}$ (%) | `29.3066` | `225.6064` | `111.9792` |
+| Heatmap energy $\sum H_1^2$ | `24.4774` | `7.5286` | `17.3393` |
+| Detector confidence $c_1$ | `0.6411` | `0.1500` | `0.4343` |
+
+### Step 2 — Confidence & Energy vs. Normalized Error (`outputs/tables/step2_correlation_covariance.csv`)
+
+| Split | Signal | Error Metric | Cov | Pearson $r$ | Spearman $\rho_s$ | Kendall $\tau$ | MI | $R^2$ | AUSE |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `all` | `conf_1` | `err_decode_r_iris_pct` | `-10.9469` | `-0.7773` | `-0.8336` | `-0.6263` | `0.7630` | `0.6042` | `2.2583` |
+| `all` | `conf_1` | `err_decode_d02_pct` | `-1.9946` | `-0.7984` | `-0.8360` | `-0.6331` | `0.7640` | `0.6375` | `0.3637` |
+| `all` | `heatmap_energy_1` | `err_decode_r_iris_pct` | `-413.0624` | `-0.8187` | `-0.8197` | `-0.6129` | `0.7568` | `0.6703` | `2.1552` |
+| `all` | `heatmap_energy_1` | `err_decode_d02_pct` | `-74.9715` | `-0.8377` | `-0.8215` | `-0.6176` | `0.7729` | `0.7018` | `0.3761` |
+| `open` | `heatmap_energy_1` | `err_decode_d02_pct` | `-2.1521` | `-0.7072` | `-0.2875` | `-0.1971` | `0.1711` | `0.5001` | `0.2369` |
+| `closed` | `heatmap_energy_1` | `err_decode_d02_pct` | `-33.6995` | `-0.5945` | `-0.5987` | `-0.4379` | `0.3430` | `0.3534` | `2.2097` |
+
+### Step 3 — 5-Fold `GroupKFold` ML Benchmark (`outputs/tables/step3_ml_benchmark.csv`)
+
+| Model | Acc | BalAcc | Prec | Recall | Spec | F1 | MCC | ROC-AUC | PR-AUC | LogLoss | Brier | ECE | FPR | FNR |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `FBX_Detector_Txt` | `0.8120` | `0.7940` | `0.7959` | `0.9081` | `0.6799` | `0.8483` | `0.6131` | `0.7940` | `0.7759` | `6.4935` | `0.1880` | `0.1880` | `0.3201` | `0.0919` |
+| `FBX_Confidence_Threshold_c1` | `0.9703` | `0.9700` | `0.9765` | `0.9721` | `0.9678` | `0.9743` | `0.9392` | `0.9924` | `0.9936` | `0.3381` | `0.0932` | `0.2357` | `0.0322` | `0.0279` |
+| `FBX_Confidence_Threshold_mean` | `0.9742` | `0.9734` | `0.9772` | `0.9783` | `0.9686` | `0.9777` | `0.9471` | `0.9955` | `0.9969` | `0.3879` | `0.1122` | `0.2794` | `0.0314` | `0.0217` |
+| `Heatmap_Energy_Baseline` | `0.9600` | `0.9564` | `0.9528` | `0.9794` | `0.9334` | `0.9659` | `0.9181` | `0.9915` | `0.9936` | `0.1196` | `0.0301` | `0.0226` | `0.0666` | `0.0206` |
+| `Geometry_Only_LR` | `0.8704` | `0.8590` | `0.8574` | `0.9309` | `0.7871` | `0.8926` | `0.7337` | `0.9017` | `0.8666` | `0.3825` | `0.1074` | `0.0690` | `0.2129` | `0.0691` |
+| `Hybrid_LightGBM` | `0.9839` | `0.9843` | `0.9904` | `0.9816` | `0.9870` | `0.9860` | `0.9670` | `0.9969` | `0.9982` | `0.0788` | `0.0143` | `0.0130` | `0.0130` | `0.0184` |
+
+---
+
+## Reproducing the Pipeline
+
+Requires the local dataset under `data/raw/iris_confidence/` (excluded from version control).
+
+```powershell
+# 1. Environment (Windows note: pin lightgbm==4.5.0 to avoid 4.7.0 NumPy ABI access violation)
+python -m pip install -r requirements.txt
+
+# 2. Run unit tests (66 tests)
+pytest -v
+
+# 3. Reproduce Steps 1–3 & methodology figures
+python scripts/02_open_closed_geometry_audit.py
+python scripts/03_confidence_error_metrics.py
+python scripts/04_open_closed_ml_benchmark.py
+python scripts/05_generate_methodology_figures.py
+
+# 4. Execute all Jupyter notebooks in-place
+jupyter nbconvert --to notebook --execute --inplace notebooks/*.ipynb
+```
