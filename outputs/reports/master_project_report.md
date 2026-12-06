@@ -4,7 +4,7 @@ Cumulative project report for Tasks 1–4
 
 Zain Alabidin Shbani · Université Clermont Auvergne, Institut Pascal, and FittingBox
 
-Supervisors: Prof. Thierry Chateau and Xavier Naturel
+Supervisors: Prof. Thierry Chateau
 
 ## Scope and completed milestones
 
