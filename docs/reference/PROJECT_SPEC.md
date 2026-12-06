@@ -83,5 +83,7 @@ The active reproducible pipeline operates **exclusively** on the curated `open/`
 
 ## 5. Official Project Specification PDF Location (Placeholder)
 
+- [LUVLi (CVPR 2020) and inter-canthal NME](LUVLi_CVPR2020_NME_Reference.md) documents the original evaluation metric, the single-eye adaptation and the location–uncertainty–visibility framework.
+
 - **Expected location:** `docs/reference/3_projet_confiance_2026.pdf` *(original official FittingBox / UCA Master 2 project PDF specification)*.
 - **Current status:** Not yet present in the repository at the time this specification was initialized. Once added to `docs/reference/`, any future session must inspect it alongside `docs/reference/PROJECT_SPEC.md`.
