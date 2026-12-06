@@ -2,11 +2,11 @@
 
 > **Current status · 6 December 2026**
 >
-> Tasks 1–3 are complete and verified. The scale-normalized `Hybrid_LightGBM` reached **98.22% balanced accuracy**. The **151-eye FFHQ cohort** and its evaluation protocol are frozen. The single-pass descriptors and **four-regime multimodal classifier** passed controlled verification. **87 tests passed.**
+> Tasks 1–4 are complete and verified. The scale-normalized `Hybrid_LightGBM` reached **98.22% balanced accuracy**. The **151-eye FFHQ cohort** and its evaluation protocol are frozen. The single-pass descriptors and **four-regime multimodal classifier** passed controlled verification. Task 4 verified held-out calibration and face-grouped conformal coverage. **93 tests passed.**
 
-> **Next Up: Task 4**
+> **Next Up: Task 5**
 >
-> Calibrate Landmark 1 uncertainty against observed FFHQ localization error. Compare fixed temperature, validation-fitted temperature and empirical calibration on the same held-out faces. All 151 eligible eyes have crop error below 2 px, so discrimination at that threshold cannot be estimated from this cohort.
+> Separate visibility from localization uncertainty. Establish detector rerun access or obtain paired exports for graded occlusion experiments, keeping every variant with its source face.
 
 This is the authoritative milestone tracker. The [project specification](docs/reference/PROJECT_SPEC.md) defines the scientific scope. The [master project report](outputs/reports/master_project_report.md) records methods and verified results. Paths under unchecked milestones are proposed targets.
 
@@ -34,10 +34,11 @@ This is the authoritative milestone tracker. The [project specification](docs/re
   - **Files.** Code `src/single_pass_descriptors.py` and `src/heatmap_moments.py`. Script `scripts/05_single_pass_multimodal_benchmark.py`. Tests `tests/test_single_pass_descriptors.py`. Notebook `notebooks/05_Single_Pass_Descriptors_and_Multimodality.ipynb`. Figures `outputs/figures/task3_single_pass_multimodal.png` and `outputs/figures/task3_landmark1_correlations_and_ause.png`.
   - **Acceptance and leakage checks.** Verify all four synthetic regimes, radial masses, crop-edge Gaussian recovery and fallback behavior. Compare fixed descriptors and Ridge feature blocks on the frozen FFHQ folds, fitting preprocessing and models only on fit faces. The [prevalence table](outputs/tables/task3_multimodal_regime_prevalence.csv) shows 1,057 dominant maps and zero nearby, distant or diffuse cases. The [benchmark](outputs/tables/task3_single_pass_descriptor_benchmark.csv) contains fold means, per-fold values and face-bootstrap intervals. The local feature block did not improve held-out Ridge performance.
 
-- [ ] **Task 4 — Calibrate single-pass scores to observed error.**
+- [x] **Task 4 — Calibrate single-pass scores to observed error.**
   - **Objective.** Determine whether a post-hoc score can predict observed Landmark 1 error, rank unreliable predictions and support probability or error bounds.
-  - **Target files.** Code `src/calibration.py`. Script `scripts/08_calibrate_landmark1.py`. Tests `tests/test_calibration.py`. Notebook `notebooks/06_Landmark1_Calibration.ipynb`. Figures `outputs/figures/task4_reliability.png` and `outputs/figures/task4_risk_coverage_and_bounds.png`.
+  - **Files.** Code `src/calibration.py`. Script `scripts/08_calibrate_landmark1.py`. Tests `tests/test_calibration.py`. Notebook `notebooks/06_Localization_Calibration_and_Conformal.ipynb`. Figure `outputs/figures/task4_calibration_conformal.png`.
   - **Acceptance and leakage checks.** Compare fixed temperature, validation-fitted temperature and direct empirical score calibration. Keep the point predictor fixed for confidence-only comparisons because temperature can move the spatial mean. Use the frozen face roles and report correlations, failure discrimination where defined, risk–coverage/AUSE, reliability, Brier and ECE with face-level intervals. Report the 2-px and normalized success endpoints separately and flag the lack of negative examples at 2 px. Compare empirical quantile bounds and, where support permits, face-level split-conformal bounds with coverage targets, observed coverage and bound width. Freeze the score before computing calibration quantiles and document precision limits at 76 faces.
+  - **Verified result.** Fitted temperature improved spatial NLL on all five held-out folds. Fixed ERE led discrimination and selective risk. With 12 calibration faces, 90% conformal bounds were finite and 95% bounds were unbounded. [Calibration results](outputs/tables/task4_calibration_benchmark.csv) · [Interval results](outputs/tables/task4_conformal_intervals.csv)
 
 - [ ] **Task 5 — Separate visibility from localization uncertainty.**
   - **Objective.** Test whether visibility cues distinguish a geometrically predictable but hidden iris from a visible, ambiguous localization.

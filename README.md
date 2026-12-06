@@ -16,13 +16,14 @@ The canonical single-source-of-truth specification for this project lives in [`d
 
 ## Current Status and Data Scope
 
-Tasks 1–3 are complete. The open/closed eye-state benchmark uses 3,101 eyes from 1,647 subjects. The FFHQ localization benchmark uses a separate frozen cohort of 151 human-annotated eyes from 76 faces.
+Tasks 1–4 are complete. The open/closed eye-state benchmark uses 3,101 eyes from 1,647 subjects. The FFHQ localization benchmark uses a separate frozen cohort of 151 human-annotated eyes from 76 faces.
 
 | Task | Verified result |
 |---|---|
 | 1 — Scale-normalized eye-state hybrid | 98.221088% balanced accuracy versus 98.429938% for the historical hybrid on the same five folds. |
 | 2 — FFHQ cohort and frozen protocol | 9,858 candidates, 152 point matches and 151 eligible eyes. Mean Landmark 1 NME is 1.625473% of the human canthus span. |
 | 3 — Single-pass descriptors and multimodality | All 1,057 observed channels were dominant single peaks under the fixed rule. All four controlled cases passed. The local feature block did not improve held-out Ridge performance. |
+| 4 — Landmark 1 calibration and conformal bounds | Fitted temperature lowered NLL across all five test folds. Fixed ERE led discrimination and selective risk. With 12 calibration faces per fold, 90% face-grouped bounds were finite and 95% bounds were unbounded. |
 
 See the [master project report](outputs/reports/master_project_report.md), [Word version](outputs/reports/master_project_report.docx), and the [project roadmap and task tracker](TODO.md).
 
@@ -44,7 +45,8 @@ The open/closed pipeline uses these engineering constraints.
 │   ├── crop_transform.py            # Similarity recovery helpers
 │   ├── heatmap_moments.py           # Spatial softmax (β=10, T=1), ERE_1, entropy, Σ_1, PDR, IMC
 │   ├── open_closed_geometry.py      # Scale-invariant open/closed geometry & heatmap-energy extraction
-│   └── single_pass_descriptors.py   # Radial mass, Gaussian fit and multimodal rules
+│   ├── single_pass_descriptors.py   # Radial mass, Gaussian fit and multimodal rules
+│   └── calibration.py              # Spatial temperature and face-level calibration
 ├── scripts/
 │   ├── 01_baseline_landmark1.py     # Legacy Phase 1 baseline script (retained for existing tests)
 │   ├── 02_open_closed_geometry_audit.py
@@ -53,17 +55,20 @@ The open/closed pipeline uses these engineering constraints.
 │   ├── 05_generate_methodology_figures.py
 │   ├── 05_single_pass_multimodal_benchmark.py
 │   ├── 06_ffhq_landmark1_audit.py
+│   ├── 06_localization_calibration_benchmark.py
 │   └── 07_generate_deliverable_figures.py
 ├── notebooks/
 │   ├── 01_Open_Closed_Data_and_Geometry_Audit.ipynb
 │   ├── 02_Confidence_Error_Correlation_and_Covariance.ipynb
 │   ├── 03_ML_Benchmark_GroupKFold_and_Error_Analysis.ipynb
 │   ├── 04_FFHQ_Cohort_Audit_and_Protocol.ipynb
-│   └── 05_Single_Pass_Descriptors_and_Multimodality.ipynb
+│   ├── 05_Single_Pass_Descriptors_and_Multimodality.ipynb
+│   └── 06_Localization_Calibration_and_Conformal.ipynb
 ├── tests/
 │   ├── test_landmark1_baseline.py
 │   ├── test_open_closed_pipeline.py
-│   └── test_single_pass_descriptors.py
+│   ├── test_single_pass_descriptors.py
+│   └── test_calibration.py
 └── outputs/
     ├── figures/                     # 300 DPI PNGs (methodology, Step 2, Step 3)
     ├── tables/                      # step1_geometry_audit.csv, step2_*, step3_*
@@ -123,6 +128,15 @@ Full write-up with embedded figures and diagnostic case studies: [outputs/report
 
 [Alignment and error distributions](outputs/figures/task2_ffhq_alignment_and_error.png) · [Frozen cohort summary](outputs/tables/ffhq_gt_cohort_summary.csv) · [Regime prevalence](outputs/tables/task3_multimodal_regime_prevalence.csv) · [Held-out correlations and AUSE](outputs/tables/task3_single_pass_descriptor_benchmark.csv)
 
+
+### Landmark 1 calibration and conformal bounds
+
+On the frozen 151-eye cohort, fixed-temperature ERE achieved P75/P90 AUROC of **0.614811 / 0.649020** and AUSE of **0.600325 NME percentage points**. The fitted-ERE 90% adaptive NME bound covered all eyes in **96.0526%** of faces with mean width **9.644715 NME percentage points**. The false-event count at 2 crop px is zero.
+
+![Task 4 held-out reliability, selective risk and face-grouped interval widths](outputs/figures/task4_calibration_conformal.png)
+
+[Calibration benchmark](outputs/tables/task4_calibration_benchmark.csv) · [Conformal and empirical bounds](outputs/tables/task4_conformal_intervals.csv) · [Temperature fits](outputs/tables/task4_temperature_folds.csv) · [Executed notebook](notebooks/06_Localization_Calibration_and_Conformal.ipynb)
+
 ---
 
 ## Reproducing the Pipeline
@@ -134,7 +148,7 @@ Requires the local dataset under `data/raw/iris_confidence/` (excluded from vers
 python -m pip install -r requirements.txt
 python -m pip install pyarrow nbconvert ipykernel
 
-# 2. Run unit tests (87 tests)
+# 2. Run unit tests (93 tests)
 pytest -v
 
 # 3. Reproduce Steps 1–3 & methodology figures
@@ -147,6 +161,7 @@ python scripts/05_generate_methodology_figures.py
 python scripts/06_ffhq_landmark1_audit.py
 python scripts/05_single_pass_multimodal_benchmark.py
 python scripts/07_generate_deliverable_figures.py
+python scripts/06_localization_calibration_benchmark.py
 
 # 5. Execute all Jupyter notebooks in-place
 Get-ChildItem notebooks -Filter *.ipynb | ForEach-Object {

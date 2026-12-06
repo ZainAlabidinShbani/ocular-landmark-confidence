@@ -31,7 +31,7 @@ Error `ERE_1` against detector-coordinate discrepancies and human-annotated loca
 
 ## Project roadmap
 
-[TODO.md](TODO.md) is the authoritative tracker for milestone status, objectives, target files, acceptance criteria and experimental constraints. Update its checklist when a milestone meets the Mandatory Deliverable & Documentation Rule. The [master project report](outputs/reports/master_project_report.md) contains the supporting results.
+[TODO.md](TODO.md) is the authoritative tracker for milestone status, objectives, target files, acceptance criteria and experimental constraints. Update its checklist when a milestone meets the Mandatory Deliverable & Documentation Rule. The [master project report](outputs/reports/master_project_report.md) contains the supporting results. The [Task 4 completion](TODO.md#ordered-milestones) is verified [x]. Task 5 is the next milestone.
 
 ## Tensor contracts
 
