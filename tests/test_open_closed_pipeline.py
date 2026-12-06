@@ -124,6 +124,28 @@ def test_normalized_error_scale_and_rotation_invariance(scale, angle):
     assert t_r_iris / t_d02 == pytest.approx(r_iris / d02, rel=1e-9)
 
 
+def test_hybrid_features_use_dimensionless_lengths():
+    df = pd.DataFrame([{feature: 1.0 for feature in ml_benchmark.HISTORICAL_HYBRID_FEATURES}])
+    df = df.assign(d_02=40.0, ere_1_px=4.0, err_ere_d02_pct=10.0, ere_mean_px=6.0, imc_1=8.0)
+    transformed = df.copy()
+    lengths = ["d_02", "ere_1_px", "ere_mean_px", "imc_1"]
+    transformed[lengths] *= 3.7
+
+    features = ml_benchmark.normalized_hybrid_features(df)
+    pd.testing.assert_frame_equal(features, ml_benchmark.normalized_hybrid_features(transformed))
+    assert set(lengths).isdisjoint(features.columns)
+    assert features.loc[0, "err_ere_d02_pct"] == 10.0
+    assert features.loc[0, "ere_mean_over_d02"] == pytest.approx(0.15)
+    assert features.loc[0, "imc_1_over_d02"] == pytest.approx(0.2)
+    assert "ere_mean_over_d02" not in df
+
+
+@pytest.mark.parametrize("scale", [0.0, -1.0, np.nan, np.inf])
+def test_hybrid_rejects_invalid_scale(scale):
+    with pytest.raises(ValueError, match="d_02 must be finite and positive"):
+        ml_benchmark.normalized_hybrid_features(pd.DataFrame({"d_02": [scale]}))
+
+
 def test_group_kfold_has_zero_subject_overlap():
     rng = np.random.default_rng(42)
     rows = []
@@ -150,6 +172,7 @@ def test_group_kfold_has_zero_subject_overlap():
                 "err_ere_r_iris_pct": 28.0 if gt == 1 else 210.0 + rng.normal(0, 10.0),
                 "err_ere_d02_pct": 6.0 if gt == 1 else 40.0 + rng.normal(0, 2.0),
                 "ere_1_px": 2.5 if gt == 1 else 18.0 + rng.normal(0, 1.0),
+                "d_02": 40.0,
                 "ere_mean_px": 2.8 if gt == 1 else 17.0 + rng.normal(0, 1.0),
                 "entropy_1": 4.0 if gt == 1 else 7.5 + rng.normal(0, 0.2),
                 "entropy_mean": 4.1 if gt == 1 else 7.4 + rng.normal(0, 0.2),
@@ -167,6 +190,7 @@ def test_group_kfold_has_zero_subject_overlap():
     for train_idx, test_idx in gkf.split(df, y, groups=groups):
         assert set(groups[train_idx]).isdisjoint(set(groups[test_idx]))
 
-    metrics_df, _ = ml_benchmark.run_group_kfold_benchmark(df)
-    assert len(metrics_df) == 6
+    metrics_df, predictions = ml_benchmark.run_group_kfold_benchmark(df)
+    assert len(metrics_df) == 7
+    assert {"Hybrid_LightGBM", ml_benchmark.HISTORICAL_HYBRID} <= predictions.keys()
     assert (metrics_df["n_samples"] == len(df)).all()

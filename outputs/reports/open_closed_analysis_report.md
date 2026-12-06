@@ -17,7 +17,7 @@ This report documents the end-to-end analysis of the FittingBox ocular landmark 
 
 1. **Crop-Frame Geometry & Scale Normalization:** 100% of `open/` and `closed/` coordinates lie in independent `64×64` crop frames (paired L/R iris centers overlap by `7.49 px` on average), proving that inter-eye distance $d_2$ does not exist and must be replaced by intra-eye anatomical scales: iris radius $r_{\text{iris}}$ (mean `9.40 px`) and inter-canthal distance $d_{0,2}$ (mean `45.16 px`).
 2. **Confidence & Heatmap Energy vs. Normalized Error:** Heatmap energy $\sum H_1^2$ (`r = -0.8377`, $R^2 = 0.7018$ vs. $d_{1,\text{decode}}/d_{0,2}$) and detector confidence $c_1$ ($\rho_s = -0.8360$) strongly correlate with scale-normalized error overall, while $\sum H_1^2$ retains superior linear association inside `open/` alone (`r = -0.7072` vs. `-0.5642` for $c_1$).
-3. **Hybrid Eye-State Classification Rescues Detector False-Opens:** The detector's rule-based `eyes_states.txt` (`FBX_Detector_Txt`) suffers a **32.01% False-Open Rate** (`418` closed eyes misclassified as open; `79.40%` Balanced Accuracy, `0.6131` MCC). Combining scale-invariant geometry with probabilistic heatmap moments and energy in **`Hybrid_LightGBM`** raises Balanced Accuracy to **98.43%**, ROC-AUC to **0.9969**, MCC to **0.9670**, improves calibration ECE from **0.2357** ($c_1$) to **0.0130**, and slashes the False-Open Rate to **1.30%** (`17` false opens).
+3. **Historical Hybrid Eye-State Classification:** The detector's rule-based `eyes_states.txt` (`FBX_Detector_Txt`) suffers a **32.01% False-Open Rate** (`418` closed eyes misclassified as open; `79.40%` Balanced Accuracy, `0.6131` MCC). Combining scale-invariant geometry with probabilistic heatmap moments and energy in **`Hybrid_LightGBM_Unnormalized`** raises Balanced Accuracy to **98.43%**, ROC-AUC to **0.9969**, MCC to **0.9670**, improves calibration ECE from **0.2357** ($c_1$) to **0.0130**, and slashes the False-Open Rate to **1.30%** (`17` false opens).
 
 ![Pipeline Architecture](../figures/method_02_pipeline_architecture.png)
 
@@ -35,7 +35,7 @@ This report documents the end-to-end analysis of the FittingBox ocular landmark 
 
 ### 2.2 Four Enforced Engineering Invariants
 
-1. **No Coordinate-Space Leakage:** No raw pixel coordinates or unnormalized distances are fed into any ML model; all geometric distances are normalized by $r_{\text{iris}}$ or $d_{0,2}$.
+1. **Intra-eye normalization:** The corrected hybrid uses dimensionless spatial features. The historical comparator retains the original ERE and IMC pixel lengths.
 2. **Ground Truth vs. Detector Predictions:** `*_eyes_states.txt` is treated strictly as the baseline prediction (`eye_state_pred`), while ground truth (`eye_state_gt`) comes solely from folder membership.
 3. **Zero `ffhq` Usage:** `ffhq/` and `ground_truth/` are never loaded anywhere in the pipeline (verified by unit tests).
 4. **Zero Subject Leakage in CV:** Subject `044279` has `044279_L` in `closed/` and `044279_R` in `open/`, and `1,453` same-split pairs share a `subject_id`. Grouping `GroupKFold(n_splits=5)` by `subject_id` guarantees disjoint subjects across every train/test split.
@@ -128,14 +128,21 @@ Pooled out-of-fold evaluation across all `3,101` eyes (`outputs/tables/step3_ml_
 | `FBX_Confidence_Threshold_mean` | `0.9742` | `0.9734` | `0.9772` | `0.9783` | `0.9686` | `0.9777` | `0.9471` | `0.9955` | `0.9969` | `0.3879` | `0.1122` | `0.2794` | `0.0314` | `0.0217` | `1756 / 1265 / 41 / 39` |
 | `Heatmap_Energy_Baseline` | `0.9600` | `0.9564` | `0.9528` | `0.9794` | `0.9334` | `0.9659` | `0.9181` | `0.9915` | `0.9936` | `0.1196` | `0.0301` | `0.0226` | `0.0666` | `0.0206` | `1758 / 1219 / 87 / 37` |
 | `Geometry_Only_LR` | `0.8704` | `0.8590` | `0.8574` | `0.9309` | `0.7871` | `0.8926` | `0.7337` | `0.9017` | `0.8666` | `0.3825` | `0.1074` | `0.0690` | `0.2129` | `0.0691` | `1671 / 1028 / 278 / 124` |
-| **`Hybrid_LightGBM`** | **`0.9839`** | **`0.9843`** | **`0.9904`** | **`0.9816`** | **`0.9870`** | **`0.9860`** | **`0.9670`** | **`0.9969`** | **`0.9982`** | **`0.0788`** | **`0.0143`** | **`0.0130`** | **`0.0130`** | **`0.0184`** | **`1762 / 1289 / 17 / 33`** |
+| `Hybrid_LightGBM_Unnormalized` | **`0.9839`** | **`0.9843`** | **`0.9904`** | **`0.9816`** | **`0.9870`** | **`0.9860`** | **`0.9670`** | **`0.9969`** | **`0.9982`** | **`0.0788`** | **`0.0143`** | **`0.0130`** | **`0.0130`** | **`0.0184`** | **`1762 / 1289 / 17 / 33`** |
+| **`Hybrid_LightGBM`** | `0.9819` | `0.9822` | `0.9882` | `0.9805` | `0.9839` | `0.9843` | `0.9631` | `0.9970` | `0.9983` | `0.0760` | `0.0153` | `0.0142` | `0.0161` | `0.0195` | `1760 / 1285 / 21 / 35` |
+
+The normalized hybrid uses `err_ere_d02_pct` for Landmark 1 ERE, `ere_mean_px / d_02` for mean ERE, and `imc_1 / d_02` for the peak ratio times its normalized separation. Landmark 1 ERE is included once per existing normalization scale. This comparison checks spatial units in the fixed 64×64 crop representation.
+
+Balanced accuracy changed by -0.208850 percentage points. False opens went from 17 to 21 and false closures from 33 to 35. ROC-AUC changed by +0.000098538 and ECE by +0.001209788. Both hybrids use the same LightGBM settings and the same held-out subjects.
 
 ![5-Fold GroupKFold ML Evaluation](../figures/step3_ml_evaluation.png)
 
-### Qualitative Error Analysis: Detector Failures Rescued vs. Hardest Remaining Case
+### Historical hybrid error analysis
 
-- **Closed-Eye False-Open Rescues (`198` eyes):** When the detector hallucinates plausible iris-box geometry on a closed eyelid, both `FBX_Detector_Txt` and `Geometry_Only_LR` predict Open, whereas `Hybrid_LightGBM` catches the diffuse, low-energy heatmap ($\sum H_1^2 \ll 24$, $\mathrm{ERE}_1 \gg 3$ px) and predicts Closed.
-- **Open-Eye False-Closed Rescues (`145` eyes):** When the rule-based detector mistakenly flags an open eye as Closed, `Hybrid_LightGBM` correctly recovers Open from sharp heatmap peaks and consistent geometry.
+The examples and counts below were generated from the published unnormalized hybrid.
+
+- **Closed-Eye False-Open Rescues (`198` eyes):** When the detector hallucinates plausible iris-box geometry on a closed eyelid, both `FBX_Detector_Txt` and `Geometry_Only_LR` predict Open, whereas `Hybrid_LightGBM_Unnormalized` catches the diffuse, low-energy heatmap ($\sum H_1^2 \ll 24$, $\mathrm{ERE}_1 \gg 3$ px) and predicts Closed.
+- **Open-Eye False-Closed Rescues (`145` eyes):** When the rule-based detector mistakenly flags an open eye as Closed, `Hybrid_LightGBM_Unnormalized` correctly recovers Open from sharp heatmap peaks and consistent geometry.
 - **Remaining Errors (`50` total: `17` FP, `33` FN):** Primarily severely dark, occluded, or ambiguous open-eye crops where the heatmap collapses ($\sum H_1^2 \approx 1.2$, $\mathrm{ERE}_1 > 23$ px).
 
 ![Qualitative Error Analysis](../figures/method_03_failure_vs_rescue_cases.png)
@@ -144,9 +151,21 @@ Pooled out-of-fold evaluation across all `3,101` eyes (`outputs/tables/step3_ml_
 
 ## 7. Verification & Reproducibility
 
-- **Unit Tests:** `pytest -v` passes **66/66** tests ([tests/test_landmark1_baseline.py](../../tests/test_landmark1_baseline.py) and [tests/test_open_closed_pipeline.py](../../tests/test_open_closed_pipeline.py)), verifying zero `ffhq` usage, similarity invariance of $d_1 / r_{\text{iris}}$ and $d_1 / d_{0,2}$, and strict `GroupKFold` subject isolation.
+- **Unit Tests:** `pytest -v` passes **71/71** tests ([tests/test_landmark1_baseline.py](../../tests/test_landmark1_baseline.py) and [tests/test_open_closed_pipeline.py](../../tests/test_open_closed_pipeline.py)), verifying zero `ffhq` usage, similarity invariance of $d_1 / r_{\text{iris}}$ and $d_1 / d_{0,2}$, and strict `GroupKFold` subject isolation.
 - **Executed Notebooks:**
   - [01_Open_Closed_Data_and_Geometry_Audit.ipynb](../../notebooks/01_Open_Closed_Data_and_Geometry_Audit.ipynb)
   - [02_Confidence_Error_Correlation_and_Covariance.ipynb](../../notebooks/02_Confidence_Error_Correlation_and_Covariance.ipynb)
   - [03_ML_Benchmark_GroupKFold_and_Error_Analysis.ipynb](../../notebooks/03_ML_Benchmark_GroupKFold_and_Error_Analysis.ipynb)
 
+
+### Task 1 benchmark reproduction
+
+The run used Python 3.12.4, scikit-learn 1.4.2, LightGBM 4.5.0 and PyArrow 14.0.2. The six previously published models reproduced their out-of-fold labels and probabilities exactly when compared with the pre-Task-1 script. The historical CSV matched to floating-point serialization tolerance.
+
+| Fold | Held-out eyes | Held-out subjects | SHA-256 of sorted held-out subject IDs joined by LF |
+|---|---:|---:|---|
+| 1 | 621 | 330 | `53123424cb6cb85b116e4ed67a8d2a25314064b98b72ec0bfe201ad7f88891c6` |
+| 2 | 620 | 329 | `5eec063aa784a05a9fe9e4ac03057a83d42f00b3e23afd48ec5ebd93a67547c0` |
+| 3 | 620 | 329 | `a855c40a1b79cc0edff0035f05e1227f2e0beb264384d9c58634722e17162453` |
+| 4 | 620 | 329 | `e188d6ad690368038f9a56d392f05fec096010281b7f4ab9ce8254fbdffe12a8` |
+| 5 | 620 | 330 | `cdcf007ff03cd2753e1cb0ba5a0d6e54ddfbde0af0e3296095285a985a4bcd20` |

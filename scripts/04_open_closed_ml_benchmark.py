@@ -54,7 +54,8 @@ GEOMETRY_FEATURES = [
     "err_geom_d02_pct",
 ]
 
-HYBRID_FEATURES = GEOMETRY_FEATURES + [
+HISTORICAL_HYBRID = "Hybrid_LightGBM_Unnormalized"
+HISTORICAL_HYBRID_FEATURES = GEOMETRY_FEATURES + [
     "err_decode_r_iris_pct",
     "err_decode_d02_pct",
     "err_ere_r_iris_pct",
@@ -70,6 +71,17 @@ HYBRID_FEATURES = GEOMETRY_FEATURES + [
     "heatmap_energy_mean",
 ]
 
+# err_ere_d02_pct already represents 100 * ere_1_px / d_02.
+NORMALIZED_HEATMAP_LENGTHS = {
+    "ere_mean_px": "ere_mean_over_d02",
+    "imc_1": "imc_1_over_d02",
+}
+HYBRID_FEATURES = [
+    NORMALIZED_HEATMAP_LENGTHS.get(feature, feature)
+    for feature in HISTORICAL_HYBRID_FEATURES
+    if feature != "ere_1_px"
+]
+
 INK, MUTED, GRID = "#0b0b0b", "#52514e", "#e4e3df"
 MODEL_COLORS = {
     "FBX_Detector_Txt": "#7f7f7f",
@@ -77,8 +89,21 @@ MODEL_COLORS = {
     "FBX_Confidence_Threshold_mean": "#e6ab02",
     "Heatmap_Energy_Baseline": "#7570b3",
     "Geometry_Only_LR": "#1b9e77",
+    HISTORICAL_HYBRID: "#b45309",
     "Hybrid_LightGBM": "#2a78d6",
 }
+
+
+def normalized_hybrid_features(df: pd.DataFrame) -> pd.DataFrame:
+    """Build dimensionless hybrid inputs from the existing feature cache."""
+    scale = df["d_02"]
+    if not (np.isfinite(scale) & (scale > 0)).all():
+        raise ValueError("Inter-canthal distance d_02 must be finite and positive")
+    normalized_lengths = {
+        target: df[source] / scale
+        for source, target in NORMALIZED_HEATMAP_LENGTHS.items()
+    }
+    return df.assign(**normalized_lengths)[HYBRID_FEATURES]
 
 
 def compute_ece(y_true: np.ndarray, y_prob: np.ndarray, n_bins: int = ECE_BINS) -> float:
@@ -140,6 +165,10 @@ def run_group_kfold_benchmark(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str,
     y = df["eye_state_gt"].to_numpy(dtype=int)
     groups = df["subject_id"].to_numpy()
     gkf = GroupKFold(n_splits=N_SPLITS)
+    hybrid_inputs = {
+        HISTORICAL_HYBRID: df[HISTORICAL_HYBRID_FEATURES],
+        "Hybrid_LightGBM": normalized_hybrid_features(df),
+    }
 
     n = len(df)
     oof_preds: dict[str, np.ndarray] = {}
@@ -151,7 +180,7 @@ def run_group_kfold_benchmark(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str,
         "FBX_Confidence_Threshold_mean",
         "Heatmap_Energy_Baseline",
         "Geometry_Only_LR",
-        "Hybrid_LightGBM",
+        *hybrid_inputs,
     ]
     for name in model_names:
         oof_preds[name] = np.empty(n, dtype=int)
@@ -194,21 +223,22 @@ def run_group_kfold_benchmark(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str,
         oof_probs["Geometry_Only_LR"][test_idx] = geom_clf.predict_proba(g_te)[:, 1]
         oof_preds["Geometry_Only_LR"][test_idx] = geom_clf.predict(g_te)
 
-        # Hybrid LightGBM (normalized geometry + heatmap moments + heatmap energy)
-        h_tr = df[HYBRID_FEATURES].iloc[train_idx]
-        h_te = df[HYBRID_FEATURES].iloc[test_idx]
-        lgbm = LGBMClassifier(
-            n_estimators=200,
-            learning_rate=0.05,
-            num_leaves=31,
-            subsample_for_bin=50000,
-            random_state=RANDOM_STATE,
-            n_jobs=1,
-            verbosity=-1,
-        )
-        lgbm.fit(h_tr, y_train)
-        oof_probs["Hybrid_LightGBM"][test_idx] = lgbm.predict_proba(h_te)[:, 1]
-        oof_preds["Hybrid_LightGBM"][test_idx] = lgbm.predict(h_te)
+        # Compare the feature sets with identical subjects and hyperparameters.
+        for name, features in hybrid_inputs.items():
+            h_tr = features.iloc[train_idx]
+            h_te = features.iloc[test_idx]
+            lgbm = LGBMClassifier(
+                n_estimators=200,
+                learning_rate=0.05,
+                num_leaves=31,
+                subsample_for_bin=50000,
+                random_state=RANDOM_STATE,
+                n_jobs=1,
+                verbosity=-1,
+            )
+            lgbm.fit(h_tr, y_train)
+            oof_probs[name][test_idx] = lgbm.predict_proba(h_te)[:, 1]
+            oof_preds[name][test_idx] = lgbm.predict(h_te)
 
     rows = [
         compute_classification_metrics(name, y, oof_preds[name], oof_probs[name])
@@ -233,11 +263,11 @@ def plot_evaluation(
     out_path: Path,
 ) -> None:
     """Plot ROC curves, PR curves, and Confusion Matrices for all benchmarked models."""
-    fig = plt.figure(figsize=(15.5, 13.5))
-    gs = GridSpec(3, 6, figure=fig, height_ratios=[1.25, 0.9, 0.9], hspace=0.42, wspace=0.42)
+    fig = plt.figure(figsize=(17, 12))
+    gs = GridSpec(3, 8, figure=fig, height_ratios=[1.25, 0.9, 0.9], hspace=0.42, wspace=0.55)
 
-    ax_roc = fig.add_subplot(gs[0, 0:3])
-    ax_pr = fig.add_subplot(gs[0, 3:6])
+    ax_roc = fig.add_subplot(gs[0, :4])
+    ax_pr = fig.add_subplot(gs[0, 4:])
 
     for _, row in metrics_df.iterrows():
         name = str(row["model"])
@@ -273,13 +303,13 @@ def plot_evaluation(
     ax_pr.legend(frameon=False, fontsize=8.5, loc="lower left")
     _style(ax_pr)
 
-    # Bottom 2 rows: 6 Confusion Matrices (3 per row, each spanning 2 grid columns)
+    # Keep both hybrid confusion matrices on the same row.
     for idx, (_, row) in enumerate(metrics_df.iterrows()):
         name = str(row["model"])
         y_pred, _ = predictions[name]
         cm = confusion_matrix(y_true, y_pred, labels=[0, 1])
-        r = 1 + idx // 3
-        c0 = (idx % 3) * 2
+        r = 1 + idx // 4
+        c0 = (idx % 4) * 2
         ax_cm = fig.add_subplot(gs[r, c0:c0 + 2])
         ax_cm.imshow(cm, cmap="Blues", vmin=0, vmax=int(cm.max()))
         ax_cm.set_xticks([0, 1], ["Pred Closed (0)", "Pred Open (1)"], fontsize=8.5)
