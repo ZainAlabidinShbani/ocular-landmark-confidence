@@ -385,8 +385,8 @@ def generate_method_03_failure_vs_rescue_cases(
     work["pred_txt"] = preds["FBX_Detector_Txt"][0]
     work["pred_geom"] = preds["Geometry_Only_LR"][0]
     work["prob_geom"] = preds["Geometry_Only_LR"][1]
-    work["pred_lgbm"] = preds["Hybrid_LightGBM"][0]
-    work["prob_lgbm"] = preds["Hybrid_LightGBM"][1]
+    # This exhibit accompanies the historical case counts in the open/closed report.
+    work["pred_lgbm"], work["prob_lgbm"] = preds[ml_benchmark.HISTORICAL_HYBRID]
 
     # Case 1: Closed eye falsely called Open by BOTH FBX_Detector_Txt and Geometry_Only_LR, rescued by Hybrid_LightGBM
     c1_pool = work[

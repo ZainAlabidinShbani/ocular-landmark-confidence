@@ -293,14 +293,14 @@ def plot_evaluation(
     ax_roc.plot([0, 1], [0, 1], linestyle="--", color=MUTED, linewidth=1.0)
     ax_roc.set(xlabel="False Positive Rate (False-Open Rate)", ylabel="True Positive Rate (Recall)",
                title="5-Fold GroupKFold ROC Curves", xlim=(-0.02, 1.02), ylim=(-0.02, 1.02))
-    ax_roc.legend(frameon=False, fontsize=8.5, loc="lower right")
+    ax_roc.legend(framealpha=1, fontsize=8.5, loc="lower right")
     _style(ax_roc)
 
     baseline_pos = float(y_true.mean())
     ax_pr.axhline(baseline_pos, linestyle="--", color=MUTED, linewidth=1.0, label=f"Chance (pos={baseline_pos:.3f})")
     ax_pr.set(xlabel="Recall (Sensitivity)", ylabel="Precision",
               title="5-Fold GroupKFold Precision-Recall Curves", xlim=(-0.02, 1.02), ylim=(0.45, 1.02))
-    ax_pr.legend(frameon=False, fontsize=8.5, loc="lower left")
+    ax_pr.legend(framealpha=1, fontsize=8.5, loc="lower left")
     _style(ax_pr)
 
     # Keep both hybrid confusion matrices on the same row.

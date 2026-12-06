@@ -14,14 +14,22 @@ The canonical single-source-of-truth specification for this project lives in [`d
 
 ---
 
-## Current Scope (`open/` + `closed/` Pipeline)
+## Current Status and Data Scope
 
-The current analysis focuses strictly on the curated **`open/`** (`1,795` eyes, `eye_state_gt = 1`) and **`closed/`** (`1,306` eyes, `eye_state_gt = 0`) splits (`N = 3,101` eyes across `1,647` unique `subject_id`s), with **zero `ffhq/` or `ground_truth/` usage**.
+Tasks 1–3 are complete. The open/closed eye-state benchmark uses 3,101 eyes from 1,647 subjects. The FFHQ localization benchmark uses a separate frozen cohort of 151 human-annotated eyes from 76 faces.
 
-Key engineering invariants enforced across all scripts, notebooks, and tests:
+| Task | Verified result |
+|---|---|
+| 1 — Scale-normalized eye-state hybrid | 98.221088% balanced accuracy versus 98.429938% for the historical hybrid on the same five folds. |
+| 2 — FFHQ cohort and frozen protocol | 9,858 candidates, 152 point matches and 151 eligible eyes. Mean Landmark 1 NME is 1.625473% of the human canthus span. |
+| 3 — Single-pass descriptors and multimodality | All 1,057 observed channels were dominant single peaks under the fixed rule. All four controlled cases passed. The local feature block did not improve held-out Ridge performance. |
+
+See the [master project report](outputs/reports/master_project_report.md), [Word version](outputs/reports/master_project_report.docx), and the [Task 4–9 roadmap](AGENTS.md#current-project-status--ordered-task-to-do-list).
+
+The open/closed pipeline uses these engineering constraints.
 1. **Independent `64×64` crop frames:** 100% of `open/` and `closed/` coordinates lie in `[0, 64]` (paired L/R iris centers overlap by `7.49 px` mean / `6.11 px` median), so inter-eye distance $d_2$ does not exist and is replaced by intra-eye anatomical scales ($r_{\text{iris}}$ and $d_{0,2}$).
 2. **Ground truth from split membership:** `*_eyes_states.txt` stores the detector's rule-based prediction (`eye_state_pred`), not ground truth (`eye_state_gt`).
-3. **Zero subject leakage in CV:** All ML evaluations use **5-fold `GroupKFold`** grouped by `subject_id` (ensuring paired L/R eyes—including winking subject `044279` present in both `closed/` and `open/`—never split across folds).
+3. **Zero subject leakage in CV:** Both pipelines use face-disjoint folds. The eye-state benchmark uses **5-fold `GroupKFold`** grouped by `subject_id` (ensuring paired L/R eyes—including winking subject `044279` present in both `closed/` and `open/`—never split across folds).
 
 ---
 
@@ -35,24 +43,31 @@ Key engineering invariants enforced across all scripts, notebooks, and tests:
 │   ├── coordinate_normalizer.py     # Inter-canthal d_02 scale normalization
 │   ├── crop_transform.py            # Similarity recovery helpers
 │   ├── heatmap_moments.py           # Spatial softmax (β=10, T=1), ERE_1, entropy, Σ_1, PDR, IMC
-│   └── open_closed_geometry.py      # Scale-invariant open/closed geometry & heatmap-energy extraction
+│   ├── open_closed_geometry.py      # Scale-invariant open/closed geometry & heatmap-energy extraction
+│   └── single_pass_descriptors.py   # Radial mass, Gaussian fit and multimodal rules
 ├── scripts/
 │   ├── 01_baseline_landmark1.py     # Legacy Phase 1 baseline script (retained for existing tests)
 │   ├── 02_open_closed_geometry_audit.py
 │   ├── 03_confidence_error_metrics.py
 │   ├── 04_open_closed_ml_benchmark.py
-│   └── 05_generate_methodology_figures.py
+│   ├── 05_generate_methodology_figures.py
+│   ├── 05_single_pass_multimodal_benchmark.py
+│   ├── 06_ffhq_landmark1_audit.py
+│   └── 07_generate_deliverable_figures.py
 ├── notebooks/
 │   ├── 01_Open_Closed_Data_and_Geometry_Audit.ipynb
 │   ├── 02_Confidence_Error_Correlation_and_Covariance.ipynb
-│   └── 03_ML_Benchmark_GroupKFold_and_Error_Analysis.ipynb
+│   ├── 03_ML_Benchmark_GroupKFold_and_Error_Analysis.ipynb
+│   ├── 04_FFHQ_Cohort_Audit_and_Protocol.ipynb
+│   └── 05_Single_Pass_Descriptors_and_Multimodality.ipynb
 ├── tests/
 │   ├── test_landmark1_baseline.py
-│   └── test_open_closed_pipeline.py
+│   ├── test_open_closed_pipeline.py
+│   └── test_single_pass_descriptors.py
 └── outputs/
     ├── figures/                     # 300 DPI PNGs (methodology, Step 2, Step 3)
     ├── tables/                      # step1_geometry_audit.csv, step2_*, step3_*
-    └── reports/                     # open_closed_analysis_report.md
+    └── reports/                     # master project report and eye-state analysis
 ```
 
 ---
@@ -101,7 +116,12 @@ Full write-up with embedded figures and diagnostic case studies: [outputs/report
 | `FBX_Confidence_Threshold_mean` | `0.9742` | `0.9734` | `0.9772` | `0.9783` | `0.9686` | `0.9777` | `0.9471` | `0.9955` | `0.9969` | `0.3879` | `0.1122` | `0.2794` | `0.0314` | `0.0217` |
 | `Heatmap_Energy_Baseline` | `0.9600` | `0.9564` | `0.9528` | `0.9794` | `0.9334` | `0.9659` | `0.9181` | `0.9915` | `0.9936` | `0.1196` | `0.0301` | `0.0226` | `0.0666` | `0.0206` |
 | `Geometry_Only_LR` | `0.8704` | `0.8590` | `0.8574` | `0.9309` | `0.7871` | `0.8926` | `0.7337` | `0.9017` | `0.8666` | `0.3825` | `0.1074` | `0.0690` | `0.2129` | `0.0691` |
-| `Hybrid_LightGBM` | `0.9839` | `0.9843` | `0.9904` | `0.9816` | `0.9870` | `0.9860` | `0.9670` | `0.9969` | `0.9982` | `0.0788` | `0.0143` | `0.0130` | `0.0130` | `0.0184` |
+| `Hybrid_LightGBM_Unnormalized` | `0.9839` | `0.9843` | `0.9904` | `0.9816` | `0.9870` | `0.9860` | `0.9670` | `0.9969` | `0.9982` | `0.0788` | `0.0143` | `0.0130` | `0.0130` | `0.0184` |
+| `Hybrid_LightGBM` | `0.9819` | `0.9822` | `0.9882` | `0.9805` | `0.9839` | `0.9843` | `0.9631` | `0.9970` | `0.9983` | `0.0760` | `0.0153` | `0.0142` | `0.0161` | `0.0195` |
+
+### FFHQ localization and descriptor results
+
+[Alignment and error distributions](outputs/figures/task2_ffhq_alignment_and_error.png) · [Frozen cohort summary](outputs/tables/ffhq_gt_cohort_summary.csv) · [Regime prevalence](outputs/tables/task3_multimodal_regime_prevalence.csv) · [Held-out correlations and AUSE](outputs/tables/task3_single_pass_descriptor_benchmark.csv)
 
 ---
 
@@ -112,8 +132,9 @@ Requires the local dataset under `data/raw/iris_confidence/` (excluded from vers
 ```powershell
 # 1. Environment (Windows note: pin lightgbm==4.5.0 to avoid 4.7.0 NumPy ABI access violation)
 python -m pip install -r requirements.txt
+python -m pip install pyarrow nbconvert ipykernel
 
-# 2. Run unit tests (66 tests)
+# 2. Run unit tests (87 tests)
 pytest -v
 
 # 3. Reproduce Steps 1–3 & methodology figures
@@ -122,6 +143,13 @@ python scripts/03_confidence_error_metrics.py
 python scripts/04_open_closed_ml_benchmark.py
 python scripts/05_generate_methodology_figures.py
 
-# 4. Execute all Jupyter notebooks in-place
-jupyter nbconvert --to notebook --execute --inplace notebooks/*.ipynb
+# 4. Freeze the local FFHQ cohort and reproduce descriptor outputs
+python scripts/06_ffhq_landmark1_audit.py
+python scripts/05_single_pass_multimodal_benchmark.py
+python scripts/07_generate_deliverable_figures.py
+
+# 5. Execute all Jupyter notebooks in-place
+Get-ChildItem notebooks -Filter *.ipynb | ForEach-Object {
+    python -m nbconvert --to notebook --execute --inplace $_.FullName
+}
 ```

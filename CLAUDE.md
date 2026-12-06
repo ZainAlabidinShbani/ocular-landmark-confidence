@@ -9,6 +9,15 @@ Before planning, coding, or modifying anything in any future session, **always r
 
 Keep `AGENTS.md` and `CLAUDE.md` byte-identical when updating these instructions.
 
+## Mandatory Deliverable & Documentation Rule (Every Task)
+
+For Tasks 4 through 9 and all later milestones, keep the task unchecked until all four deliverables have been produced and verified. Mark the task [x] in the same commit that completes its deliverables. Keep CLAUDE.md and AGENTS.md byte-identical.
+
+1. **Reproducible code and tests.** Put reusable implementation in `src/`, entry points in `scripts/` and relevant regression coverage in `tests/`. Run `pytest` and verify that the whole suite passes. Record reproducible commands, inputs, environment and generated outputs.
+2. **Publication-grade figures.** Save 300-DPI figures in `outputs/figures/` for the method or formulas and the quantitative results. Label axes, units, cohorts and conditions. Inspect the final renders for clipping and overlapping labels.
+3. **Dedicated executed Jupyter notebook.** Add a milestone notebook in `notebooks/` with `%load_ext autoreload` and `%autoreload 2`. Include complete theoretical background and LaTeX derivations, a step-by-step data and method walkthrough, inline tables and plots, and an error or failure case inspection. Follow every result with a scientific interpretation. Execute the entire notebook from a fresh kernel with `jupyter nbconvert --to notebook --execute --inplace` and commit the saved outputs.
+4. **Cumulative project documentation.** Update `outputs/reports/master_project_report.md` and `README.md` with the methodology, exact generated tables, embedded figures, interpretations and limitations. Update `outputs/reports/master_project_report.docx` whenever python-docx is installed. Check links and keep the Markdown and Word versions aligned. Commit these updates with the code, tests, figures and executed notebook.
+
 ## Project context
 
 Master 2 thesis, M2 PAR, Université Clermont Auvergne / Institut Pascal and FittingBox.
