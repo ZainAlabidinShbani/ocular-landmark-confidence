@@ -24,7 +24,7 @@ Tasks 1–3 are complete. The open/closed eye-state benchmark uses 3,101 eyes fr
 | 2 — FFHQ cohort and frozen protocol | 9,858 candidates, 152 point matches and 151 eligible eyes. Mean Landmark 1 NME is 1.625473% of the human canthus span. |
 | 3 — Single-pass descriptors and multimodality | All 1,057 observed channels were dominant single peaks under the fixed rule. All four controlled cases passed. The local feature block did not improve held-out Ridge performance. |
 
-See the [master project report](outputs/reports/master_project_report.md), [Word version](outputs/reports/master_project_report.docx), and the [Task 4–9 roadmap](AGENTS.md#current-project-status--ordered-task-to-do-list).
+See the [master project report](outputs/reports/master_project_report.md), [Word version](outputs/reports/master_project_report.docx), and the [project roadmap and task tracker](TODO.md).
 
 The open/closed pipeline uses these engineering constraints.
 1. **Independent `64×64` crop frames:** 100% of `open/` and `closed/` coordinates lie in `[0, 64]` (paired L/R iris centers overlap by `7.49 px` mean / `6.11 px` median), so inter-eye distance $d_2$ does not exist and is replaced by intra-eye anatomical scales ($r_{\text{iris}}$ and $d_{0,2}$).
