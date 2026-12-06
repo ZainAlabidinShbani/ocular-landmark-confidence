@@ -494,24 +494,249 @@ def generate_method_03_failure_vs_rescue_cases(
     plt.close(fig)
 
 
+ARCH_NAVY = "#12365e"
+ARCH_STEEL = "#2a78d6"
+ARCH_CORAL = "#eb6834"
+ARCH_INK = "#0b0b0b"
+ARCH_MUTED = "#52514e"
+ARCH_RULE = "#d8d7d2"
+ARCH_ARROW = "#3f4c5f"
+
+
+def generate_hybrid_architecture_figure(out_path: Path) -> None:
+    """Method Figure 4: four-stage Hybrid_LightGBM architecture, audited for collisions."""
+    fig = plt.figure(figsize=(16.0, 7.0))
+    ax = fig.add_axes((0.0, 0.0, 1.0, 1.0))
+    ax.set_xlim(0.0, 160.0)
+    ax.set_ylim(20.0, 90.0)
+    ax.axis("off")
+
+    texts: list[tuple[plt.Text, tuple[float, float, float, float]]] = []
+    boxes: list[tuple[float, float, float, float]] = []
+
+    def stage_box(x0, y0, w, h, edge, fill):
+        ax.add_patch(
+            FancyBboxPatch(
+                (x0, y0), w, h, boxstyle="round,pad=0,rounding_size=1.2",
+                facecolor=fill, edgecolor=edge, linewidth=1.8, zorder=1,
+            )
+        )
+        boxes.append((x0, y0, x0 + w, y0 + h))
+
+    def badge(x0, y0, w, text, color):
+        ax.add_patch(
+            FancyBboxPatch(
+                (x0, y0), w, 3.6, boxstyle="round,pad=0,rounding_size=0.9",
+                facecolor=color, edgecolor="none", zorder=3,
+            )
+        )
+        t = ax.text(
+            x0 + w / 2.0, y0 + 1.8, text, ha="center", va="center",
+            color="white", fontsize=10.6, fontweight="bold", zorder=4,
+        )
+        texts.append((t, (x0, y0, x0 + w, y0 + 3.6)))
+
+    def label(x, y, s, size=10.4, color=ARCH_INK, weight="normal",
+              style="normal", ha="left", parent=None):
+        t = ax.text(
+            x, y, s, fontsize=size, color=color, fontweight=weight,
+            fontstyle=style, ha=ha, va="center", zorder=4,
+        )
+        if parent is not None:
+            bx, by, bw, bh = parent
+            texts.append((t, (bx, by, bx + bw, by + bh)))
+        return t
+
+    def arrow(x0, y0, x1, y1):
+        ax.add_patch(
+            FancyArrowPatch(
+                (x0, y0), (x1, y1), arrowstyle="-|>", mutation_scale=17,
+                color=ARCH_ARROW, linewidth=1.8, shrinkA=0, shrinkB=0, zorder=2,
+            )
+        )
+
+    # ---- Title -------------------------------------------------------------
+    ax.text(
+        80.0, 85.4,
+        "Hybrid_LightGBM Architecture: Scale-Invariant Geometry & Probabilistic Heatmap Fusion",
+        ha="center", va="center", fontsize=18.5, fontweight="bold", color=ARCH_NAVY,
+    )
+    ax.plot([64.0, 96.0], [81.9, 81.9], color=ARCH_CORAL, linewidth=2.4, solid_capstyle="round")
+
+    # ---- Stage 1: inputs ---------------------------------------------------
+    s1 = (4.0, 34.0, 28.0, 44.0)
+    stage_box(*s1, edge=ARCH_NAVY, fill="#f4f7fb")
+    badge(5.4, 73.4, 25.2, "STAGE 1 \u00b7 INPUTS", ARCH_NAVY)
+    label(18.0, 69.6, "64\u00d764 Eye Crop", 13.5, ARCH_NAVY, "bold", ha="center", parent=s1)
+    ax.plot([5.8, 30.2], [66.4, 66.4], color=ARCH_NAVY, linewidth=0.9, alpha=0.35, zorder=3)
+    label(6.6, 62.4, r"$\mathbf{H}\in\mathbb{R}^{64\times64\times7}$", 10.6, ARCH_INK, parent=s1)
+    label(6.6, 55.6, r"$\hat{\mu}\in\mathbb{R}^{7\times2}$", 10.6, ARCH_INK, parent=s1)
+    label(6.6, 48.8, r"$c_1,\ \bar{c}$", 10.6, ARCH_INK, parent=s1)
+    label(21.4, 62.4, "heatmaps", 10.0, ARCH_MUTED, parent=s1)
+    label(21.4, 55.6, "coordinates", 10.0, ARCH_MUTED, parent=s1)
+    label(21.4, 48.8, "confidences", 10.0, ARCH_MUTED, parent=s1)
+    ax.plot([5.8, 30.2], [44.6, 44.6], color=ARCH_RULE, linewidth=0.9, zorder=3)
+    label(18.0, 40.6, "one eye per independent crop", 9.0, ARCH_MUTED, "normal", "italic", "center", s1)
+    label(18.0, 37.2, "open/ + closed/ \u00b7 no shared frame", 9.0, ARCH_MUTED, "normal", "italic", "center", s1)
+
+    # ---- Stage 2A: geometry ------------------------------------------------
+    s2a = (38.0, 55.0, 39.0, 23.0)
+    stage_box(*s2a, edge=ARCH_NAVY, fill="#f4f7fb")
+    badge(39.4, 72.6, 36.2, "STAGE 2A \u00b7 SCALE-INVARIANT GEOMETRY", ARCH_NAVY)
+    label(57.5, 68.6, "Geometry", 13.0, ARCH_NAVY, "bold", ha="center", parent=s2a)
+    label(57.5, 65.2, r"normalized by $d_{0,2}$ and $r_{\mathrm{iris}}$", 9.2, ARCH_MUTED, "normal", "italic", "center", s2a)
+    label(41.0, 61.9, "Iris opening", 9.8, ARCH_INK, "bold", parent=s2a)
+    label(55.4, 61.9, r"$\|\hat{\mu}_3-\hat{\mu}_5\|\,/\,d_{0,2}$", 10.4, ARCH_INK, parent=s2a)
+    label(41.0, 59.0, r"Aspect ratio $\mathrm{AR}_{\mathrm{iris}}$", 9.8, ARCH_INK, "bold", parent=s2a)
+    label(55.4, 59.0, r"$r_{\mathrm{vert}}/r_{\mathrm{horiz}}$", 10.4, ARCH_INK, parent=s2a)
+    label(41.0, 56.1, "Centre residual", 9.8, ARCH_INK, "bold", parent=s2a)
+    label(55.4, 56.1, r"$d_{1,\mathrm{geom}}/r_{\mathrm{iris}}$", 10.4, ARCH_INK, parent=s2a)
+
+    # ---- Stage 2B: heatmap descriptors -------------------------------------
+    s2b = (38.0, 34.0, 39.0, 17.5)
+    stage_box(*s2b, edge=ARCH_STEEL, fill="#eff5fd")
+    badge(39.4, 47.2, 36.2, "STAGE 2B \u00b7 HEATMAP DESCRIPTORS", ARCH_STEEL)
+    label(40.4, 43.4, r"Energy $\sum H_1^2$", 10.2, ARCH_INK, parent=s2b)
+    label(40.4, 39.6, r"Entropy $S(P_1)$", 10.2, ARCH_INK, parent=s2b)
+    label(40.4, 35.8, r"ERE$_1/d_{0,2}$", 10.2, ARCH_INK, parent=s2b)
+    label(58.6, 43.4, r"Eigenvalues $\lambda_1,\lambda_2,\kappa_1$", 10.2, ARCH_INK, parent=s2b)
+    label(58.6, 39.6, r"Conflict $\mathrm{PDR}_1,\ \mathrm{IMC}_1/d_{0,2}$", 10.2, ARCH_INK, parent=s2b)
+    label(58.6, 35.8, r"Drift $d_{1,\mathrm{decode}}/d_{0,2}$", 10.2, ARCH_INK, parent=s2b)
+
+    # ---- Stage 3: fusion ---------------------------------------------------
+    s3 = (82.0, 34.0, 24.0, 44.0)
+    stage_box(*s3, edge=ARCH_CORAL, fill="#fdf3ef")
+    badge(83.4, 73.4, 21.2, "STAGE 3 \u00b7 FUSION", ARCH_CORAL)
+    label(94.0, 69.6, "Dimensionless vector", 9.8, ARCH_MUTED, ha="center", parent=s3)
+    label(94.0, 65.4, r"$\mathbf{x}\in\mathbb{R}^{18}$", 14.5, ARCH_NAVY, ha="center", parent=s3)
+    label(94.0, 61.4, "zero pixel leakage", 9.4, ARCH_CORAL, "bold", "italic", "center", s3)
+    ax.plot([83.8, 105.2], [58.4, 58.4], color=ARCH_CORAL, linewidth=0.9, alpha=0.45, zorder=3)
+    label(94.0, 54.8, "Hybrid_LightGBM", 12.6, ARCH_NAVY, "bold", ha="center", parent=s3)
+    label(94.0, 50.6, "5-fold subject GroupKFold", 9.4, ARCH_INK, ha="center", parent=s3)
+    label(94.0, 47.2, "N = 3,101 eyes", 9.4, ARCH_INK, ha="center", parent=s3)
+    label(94.0, 43.8, "1,647 subjects", 9.4, ARCH_MUTED, ha="center", parent=s3)
+    label(94.0, 38.4, "out-of-fold only", 8.8, ARCH_MUTED, "normal", "italic", "center", s3)
+
+    # ---- Stage 4: outputs --------------------------------------------------
+    s4 = (111.0, 34.0, 45.0, 44.0)
+    stage_box(*s4, edge=ARCH_NAVY, fill="#f7f9fc")
+    badge(112.4, 73.4, 42.2, "STAGE 4 \u00b7 OUTPUTS & BENCHMARK", ARCH_NAVY)
+    label(133.5, 69.4, r"$P(\mathrm{Open})$  vs.  $P(\mathrm{Closed})$", 12.8, ARCH_NAVY, "bold", ha="center", parent=s4)
+    ax.plot([113.4, 153.6], [66.2, 66.2], color=ARCH_RULE, linewidth=0.9, zorder=3)
+
+    label(113.8, 62.0, "Balanced accuracy", 10.2, ARCH_MUTED, parent=s4)
+    label(153.4, 62.0, "98.22%", 16.5, ARCH_STEEL, "bold", ha="right", parent=s4)
+    label(153.4, 58.2, "baseline 79.40%", 8.8, ARCH_MUTED, "normal", "italic", "right", s4)
+
+    ax.plot([113.4, 153.6], [55.4, 55.4], color=ARCH_RULE, linewidth=0.9, zorder=3)
+    label(113.8, 51.2, "ROC-AUC", 10.2, ARCH_MUTED, parent=s4)
+    label(153.4, 51.2, "0.9970", 16.5, ARCH_NAVY, "bold", ha="right", parent=s4)
+
+    ax.plot([113.4, 153.6], [47.6, 47.6], color=ARCH_RULE, linewidth=0.9, zorder=3)
+    label(113.8, 43.4, "False-open rate", 10.2, ARCH_MUTED, parent=s4)
+    label(153.4, 43.4, "32.01% \u2192 1.61%", 15.0, ARCH_CORAL, "bold", ha="right", parent=s4)
+    label(153.4, 39.4, "418 \u2192 21 of 1,306 closed eyes", 8.8, ARCH_MUTED, "normal", "italic", "right", s4)
+
+    # ---- Arrows ------------------------------------------------------------
+    arrow(32.6, 56.0, 35.9, 56.0)
+    ax.plot([35.9, 35.9], [43.5, 56.0], color=ARCH_ARROW, linewidth=1.8, zorder=2)
+    arrow(35.9, 66.5, 37.6, 66.5)
+    arrow(35.9, 43.5, 37.6, 43.5)
+    arrow(77.6, 66.5, 79.3, 66.5)
+    arrow(77.6, 43.5, 79.3, 43.5)
+    ax.plot([79.3, 79.3], [43.5, 66.5], color=ARCH_ARROW, linewidth=1.8, zorder=2)
+    arrow(79.3, 55.0, 81.4, 55.0)
+    arrow(106.6, 55.0, 110.4, 55.0)
+
+    # ---- Footnote ----------------------------------------------------------
+    ax.text(
+        80.0, 27.0,
+        "Features are dimensionless; every spatial length is divided by $d_{0,2}$ or $r_{\\mathrm{iris}}$ so no raw pixel "
+        "magnitude can leak eye state into the classifier.",
+        ha="center", va="center", fontsize=9.2, color=ARCH_MUTED, fontstyle="italic",
+    )
+
+    # ---- Layout audit ------------------------------------------------------
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+
+    def to_px(x0, y0, x1, y1):
+        (px0, py0), (px1, py1) = ax.transData.transform([(x0, y0), (x1, y1)])
+        return px0, py0, px1, py1
+
+    problems: list[str] = []
+    extents = []
+    for text, box in texts:
+        ext = text.get_window_extent(renderer)
+        extents.append((text.get_text()[:38], ext))
+        bx0, by0, bx1, by1 = to_px(*box)
+        pad = 1.5
+        if ext.x0 < bx0 - pad or ext.x1 > bx1 + pad or ext.y0 < by0 - pad or ext.y1 > by1 + pad:
+            problems.append(f"overflow outside box: {text.get_text()[:50]!r}")
+
+    for i in range(len(extents)):
+        for j in range(i + 1, len(extents)):
+            a, b = extents[i][1], extents[j][1]
+            dx = min(a.x1, b.x1) - max(a.x0, b.x0)
+            dy = min(a.y1, b.y1) - max(a.y0, b.y0)
+            if dx > 0.5 and dy > 0.5:
+                problems.append(f"text collision: {extents[i][0]!r} <-> {extents[j][0]!r}")
+
+    for x0, y0, x1, y1 in boxes:
+        px0, py0, px1, py1 = to_px(x0, y0, x1, y1)
+        if px0 < 0 or py0 < 0 or px1 > fig.bbox.x1 or py1 > fig.bbox.y1:
+            problems.append(f"stage box outside canvas: {(x0, y0, x1, y1)}")
+
+    if problems:
+        raise RuntimeError("Layout audit failed:\n  " + "\n  ".join(problems))
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out_path, dpi=300)
+    plt.close(fig)
+    print(f"Layout audit passed: {len(texts)} texts inside {len(boxes)} boxes, zero collisions.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=DATA_DIR)
     parser.add_argument("--processed-path", type=Path, default=PROCESSED_PATH)
     parser.add_argument("--fig-dir", type=Path, default=FIG_DIR)
+    parser.add_argument(
+        "--only",
+        choices=("all", "method_01", "method_02", "method_03", "architecture"),
+        default="all",
+        help="Render a single figure without touching the others.",
+    )
     args = parser.parse_args()
-
-    df = pd.read_parquet(args.processed_path)
-    assert set(df["split"].unique()) == {"open", "closed"}
 
     p1 = args.fig_dir / "method_01_geometry_and_formulas.png"
     p2 = args.fig_dir / "method_02_pipeline_architecture.png"
     p3 = args.fig_dir / "method_03_failure_vs_rescue_cases.png"
+    p4 = args.fig_dir / "hybrid_lightgbm_architecture.png"
 
-    generate_method_01_geometry_and_formulas(df, args.data_dir, p1)
-    generate_method_02_pipeline_architecture(p2)
-    generate_method_03_failure_vs_rescue_cases(df, args.data_dir, p3)
-    print(f"Generated:\n  {p1}\n  {p2}\n  {p3}")
+    def want(name: str) -> bool:
+        return args.only in ("all", name)
+
+    df = None
+    if want("method_01") or want("method_03"):
+        df = pd.read_parquet(args.processed_path)
+        assert set(df["split"].unique()) == {"open", "closed"}
+
+    generated = []
+    if want("method_01"):
+        generate_method_01_geometry_and_formulas(df, args.data_dir, p1)
+        generated.append(p1)
+    if want("method_02"):
+        generate_method_02_pipeline_architecture(p2)
+        generated.append(p2)
+    if want("method_03"):
+        generate_method_03_failure_vs_rescue_cases(df, args.data_dir, p3)
+        generated.append(p3)
+    if want("architecture"):
+        generate_hybrid_architecture_figure(p4)
+        generated.append(p4)
+
+    print("Generated:\n" + "\n".join(f"  {p}" for p in generated))
 
 
 if __name__ == "__main__":
