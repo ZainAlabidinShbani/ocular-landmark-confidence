@@ -1,7 +1,9 @@
 import importlib.util
+from importlib import import_module
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from src.coordinate_normalizer import normalize_coordinates, normalized_l2_error
@@ -13,6 +15,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location("baseline", PROJECT_ROOT / "scripts" / "01_baseline_landmark1.py")
 baseline = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(baseline)
+ffhq_audit = import_module("scripts.06_ffhq_landmark1_audit")
 
 COORDS = np.array([[0, 0], [3, 4], [10, 0], [2, 1], [4, 2], [6, 3], [8, 4]], dtype=float)
 
@@ -30,6 +33,66 @@ def _delta_heatmap(points: list[tuple[int, int]], size: int = 64, peak: float = 
 
 
 # --- tensor contracts -------------------------------------------------------
+
+
+def test_ffhq_audit_side_mapping_uses_avatar_side_and_canthus_order():
+    left = COORDS + [100, 25]
+    right = COORDS + [20, 25]
+    detector = np.stack([left, right])
+    left_box = np.array([[101, 27], [106, 34]])
+    right_box = left_box - [80, 0]
+    checks = ffhq_audit.side_checks(left[:3], detector, "left", left_box, right_box, right[:3])
+    assert all(checks.values())
+    swapped = ffhq_audit.side_checks(left[[2, 1, 0]], detector, "left", left_box, right_box, right[:3])
+    assert not swapped["canthus_order_matches"]
+    wrong_eye = ffhq_audit.side_checks(left[:3], detector, "right", right_box, left_box, right[:3])
+    assert not wrong_eye["detector_side_matches"]
+    assert not wrong_eye["box_side_matches"]
+
+
+def test_ffhq_outer_and_nested_roles_are_face_disjoint_and_deterministic():
+    cohort = pd.DataFrame(
+        [(f"{face:03d}", eye) for face in range(17) for eye in ("left", "right")],
+        columns=["face_id", "eye"],
+    )
+    frozen = ffhq_audit.freeze_folds(cohort)
+    pd.testing.assert_frame_equal(frozen, ffhq_audit.freeze_folds(cohort.iloc[::-1]))
+    for fold in range(1, 6):
+        role = frozen[f"outer_{fold}_role"]
+        assert set(role) == {"fit", "validation", "calibration", "test"}
+        assert frozen.groupby("face_id")[role.name].nunique().eq(1).all()
+        assert (role.eq("test") == frozen["outer_test_fold"].eq(fold)).all()
+
+
+def test_ffhq_audit_nme_is_invariant_between_frames():
+    points = COORDS[:3].copy()
+    estimate_image = points[1] + [1, 2]
+    mapped = _similarity(COORDS, 0.4, 0.6, np.array([3, 10]))
+    transform = fit_similarity(COORDS, mapped)
+    estimate_crop = apply_transform(transform, estimate_image)
+    result = ffhq_audit.localization_metrics(points, COORDS, transform, estimate_crop)
+    assert result["l2_image_px"] == pytest.approx(np.sqrt(5))
+    assert result["l2_crop_px"] == pytest.approx(0.4 * np.sqrt(5))
+    assert result["d02_gt_crop_px"] == pytest.approx(4.0)
+    assert result["d02_pred_image_px"] == pytest.approx(10.0)
+    assert result["nme_pct_d02"] == pytest.approx(100 * np.sqrt(5) / 10)
+
+
+@pytest.mark.parametrize(("which", "reason"), [(0, "degenerate_gt_d02"), (1, "degenerate_pred_d02")])
+def test_ffhq_audit_rejects_degenerate_scale(which, reason):
+    points = COORDS[:3].copy()
+    coords = COORDS.copy()
+    invalid = (points, coords)[which]
+    invalid[2] = invalid[0]
+    with pytest.raises(ValueError, match=reason):
+        ffhq_audit.localization_metrics(points, coords, np.eye(2, 3), points[1])
+
+
+def test_normalized_l2_error_rejects_zero_scale():
+    coords = COORDS.copy()
+    coords[2] = coords[0]
+    with pytest.raises(ValueError, match="d_02"):
+        normalized_l2_error(coords[1], coords[1] + 1, coords)
 
 def test_contract_shapes():
     heatmaps = np.zeros((3, 64, 64, 7), dtype=np.float32)
@@ -293,6 +356,37 @@ def test_ffhq_without_annotation_is_not_evaluable(tmp_path, monkeypatch):
     row = baseline.evaluate_sample(sample)
     assert row["target_source"] == "none"
     assert np.isnan(row["l2_pixel_error"])
+
+
+def test_ffhq_audit_accounts_for_missing_exports_and_bad_crop_fit(tmp_path, monkeypatch):
+    sample = _ffhq_fixture(tmp_path, monkeypatch, annotated_iris=(575, 520))
+    ffhq = tmp_path / "ffhq"
+    bucket = Path("00000")
+    output = ffhq / "output" / bucket
+    heatmaps = ffhq / "heatmaps" / bucket
+    output.mkdir(parents=True)
+    heatmaps.mkdir(parents=True)
+    np.save(output / "00042_final_coords.npy", np.stack([
+        sample.final_coords, sample.final_coords - [200, 0],
+    ]))
+    (output / "00042_confidence_scores.txt").write_text(
+        "left: 0.5 0.5 0.5 0.5 0.5 0.5 0.5\n", encoding="utf-8"
+    )
+    distorted = (sample.heatmap > 0).astype(np.float32)
+    distorted[:, :, 3] = 0
+    distorted[50, 50, 3] = 1
+    np.save(heatmaps / "00042_left.npy", distorted)
+
+    left, right = ffhq_audit.candidates(ffhq)
+    assert left == (bucket, "00042", "left")
+    assert right == (bucket, "00042", "right")
+    assert ffhq_audit.audit_eye(ffhq, tmp_path / "gt", *left)["reason"] == "crop_fit_rmse_exceeds_limit"
+    assert ffhq_audit.audit_eye(ffhq, tmp_path / "gt", *right)["reason"] == "missing_heatmap"
+    distorted[50, 50, 3] = 1.0025
+    np.save(heatmaps / "00042_left.npy", distorted)
+    row = ffhq_audit.audit_eye(ffhq, tmp_path / "gt", *left)
+    assert row["reason"] == "heatmap_outside_unit_interval"
+    assert row["heatmap_max"] == pytest.approx(1.0025)
 
 
 # --- tables and run log -----------------------------------------------------

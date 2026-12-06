@@ -23,5 +23,7 @@ def normalized_l2_error(predicted: np.ndarray, target: np.ndarray, coords: np.nd
     predicted = np.asarray(predicted, dtype=float)
     target = np.asarray(target, dtype=float)
     distances = np.asarray(EyeDataLoader.get_intercanthal_distance(coords), dtype=float)
+    if not np.all(np.isfinite(distances) & (distances > 0)):
+        raise ValueError("Intercanthal distance d_02 must be finite and positive")
     error = np.linalg.norm(predicted - target, axis=-1)
-    return error / distances if error.ndim == 0 else error / distances
+    return error / distances
